@@ -51,9 +51,12 @@ export async function playerApi(request,db,account) {
   if(action.type==="enroll"){
     const name=typeof action.name==="string"?action.name.trim().slice(0,40):"";
     if(!name) return json({error:"Informe o nome do personagem."},422);
+    let player;
+    try {player=newPlayer(name,action.appearance);}
+    catch(error){return json({error:error.message},422);}
     await db.prepare(
       "INSERT INTO players (id, state) SELECT ?, ? FROM gg_accounts WHERE id = ? AND COALESCE(legacy_player_id, id) = ? ON CONFLICT (id) DO NOTHING"
-    ).bind(id,JSON.stringify(newPlayer(name)),account.id,id).run();
+    ).bind(id,JSON.stringify(player),account.id,id).run();
     const row=await load();
     if(!row)return json({error:"Sua conta foi atualizada. Recarregue a página para continuar."},409);
     return json({player:JSON.parse(row.state)});

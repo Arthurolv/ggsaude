@@ -1,3 +1,5 @@
+import {characterOf,cosmeticById,defaultAppearance,defaultEquipment,slots,validateAppearance} from "./wardrobe.js";
+
 export const meals = ["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"];
 export const avatars = ["retrato", "⚡", "🌿", "🏹", "🐉"];
 export const titles = ["Recruta", "Rotina em Dia", "Guardião do Equilíbrio", "Mestre da Consistência"];
@@ -50,8 +52,9 @@ export const badges = [
   {id:"consistency",name:"Mestre da Consistência",condition:"Mantenha 30 dias ativos no seu diário, incluindo recuperação.",rarity:"Épica",icon:"gem",tone:"purple",test:s=>uniqueDays([...s.food,...s.rest,...s.workouts]).size>=30,title:titles[3]},
   {id:"centenary",name:"Centenário de Treinos",condition:"Complete 100 dias com sessões de pelo menos 5 min ativos.",rarity:"Lendária",icon:"trophy",tone:"orange",test:s=>uniqueDays(s.workouts.filter(x=>x.active>=300)).size>=100,avatar:"🐉"},
 ];
-export function newPlayer(name = "Jogador") {
-  return {profile:{name,avatar:"retrato",title:titles[0],target:null,frame:"Padrão"},food:[],workouts:[],rest:[],history:[],unlocked:{},titles:[titles[0]],avatars:avatars.slice(0,3),session:null,requests:[],xp:0};
+export function newPlayer(name = "Jogador", appearance = defaultAppearance) {
+  const character={appearance:validateAppearance(appearance),equipment:{...defaultEquipment}};
+  return {profile:{name,avatar:"retrato",title:titles[0],target:null,frame:"Padrão",character},food:[],workouts:[],rest:[],history:[],unlocked:{},titles:[titles[0]],avatars:avatars.slice(0,3),session:null,requests:[],xp:0};
 }
 export function duration(session, now) {
   const delta = Math.max(0,Math.floor((now-session.changed)/1000));
@@ -136,8 +139,24 @@ export function applyAction(previous, action, now = Date.now()) {
       if(!name || !state.avatars.includes(action.avatar) || !state.titles.includes(action.title)) fail("Confira as opções do perfil.");
       const frame=action.frame??"Padrão";
       if (frame!=="Padrão" && !(frame==="Aura de ferro" && state.unlocked["iron-week"])) fail("Moldura indisponível.");
-      state.profile={name,avatar:action.avatar,title:action.title,target:number(action.target,1,9999,true),frame};
+      state.profile={...state.profile,name,avatar:action.avatar,title:action.title,target:number(action.target,1,9999,true),frame};
       break;
+    }
+    case "appearance":
+      state.profile.character={...characterOf(state.profile),appearance:validateAppearance(action.appearance)};
+      state.requests.push(action.id);
+      return state;
+    case "equip": {
+      const {slot,item:id}=action;
+      if(typeof slot!=="string" || !Object.hasOwn(slots,slot))fail("Escolha uma categoria de equipamento válida.");
+      const item=cosmeticById(id);
+      if(id!=="" && item?.slot!==slot)fail("Escolha um item desta categoria.");
+      if(item && levelInfo(state.xp).level<item.level)fail("Item bloqueado até o nível "+item.level+".");
+      const character=characterOf(state.profile);
+      character.equipment[slot]=item?.id??defaultEquipment[slot];
+      state.profile.character=character;
+      state.requests.push(action.id);
+      return state;
     }
     default: fail("Ação desconhecida.");
   }
@@ -169,8 +188,11 @@ export function demoPlayer(now) {
     if(minutes[i]) s.workouts.push({day:d,at,active:minutes[i]*60,rest:520,demo:true,exercises:[{name:"Agachamento",sets:3,reps:10,load:40,seconds:null}]});
   }
   s.unlocked={"first-food":now-7*86400000,"first-workout":now-6*86400000,"iron-week":now};
-  s.xp=6120;
+  s.xp=7130;
   s.profile.frame="Aura de ferro";
-  s.history=[{key:"food-day@"+day,xp:50,label:"Missão · Combustível do herói",at:now},{key:"train-day@"+day,xp:80,label:"Missão · Hora do treino",at:now}];
+  Object.assign(s.profile.character.equipment,{head:"headphones-01",top:"hoodie-01"});
+  s.history=[...missionList(s,day),...missionList(s,day,true)]
+    .filter(mission=>mission.value>=mission.total)
+    .map(({key,xp,name})=>({key,xp,label:"Missão · "+name,at:now}));
   return s;
 }

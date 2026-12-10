@@ -1,4 +1,6 @@
-import {applyAction, badges, dayKey, demoPlayer, duration, levelInfo, meals, missionList, shift, streak} from "./game.js";
+import {appearanceOptions, characterOf, cosmeticById, cosmetics, defaultAppearance, defaultEquipment, nextCosmetic, slots, unlockedCosmetics} from "./wardrobe.js";
+import {drawAvatar, drawItem} from "./sprite.js";
+import {applyAction, badges, dayKey, demoPlayer, duration, goalByLevel, levelInfo, meals, missionList, shift, streak} from "./game.js";
 
 const paths = {
   pulse:'<path d="M2 12h5l3-7 4 14 3-7h5"/>',
@@ -7,6 +9,7 @@ const paths = {
   dumbbell:'<path d="m6 6-2 2 12 12 2-2M8 4 6 6l12 12 2-2M3 14l11-11m-4 18 11-11M12 5l7 7M5 12l7 7"/>',
   target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   trophy:'<path d="M8 21h8m-4-4v4M7 4h10v7a5 5 0 0 1-10 0zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4"/>',
+  shirt:'<path d="m8 3-5 3-1 5 4 1 1-3v12h10V9l1 3 4-1-1-5-5-3M8 3a4 4 0 0 0 8 0"/>',
   gift:'<path d="M3 8h18v4H3zm2 4h14v9H5zM12 8v13m0-13C6 8 5 6 6 4s5-1 6 4Zm0 0c6 0 7-2 6-4s-5-1-6 4Z"/>',
   user:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>',
   bell:'<path d="M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10m-8 13h4"/>',
@@ -30,7 +33,7 @@ const paths = {
 const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]||paths.bolt}</svg>`;
 const pages = {
   inicio:["Visão geral","home"], alimentacao:["Alimentação","apple"], treinos:["Treinos","dumbbell"],
-  missoes:["Missões","target"], conquistas:["Conquistas","trophy"], recompensas:["Recompensas","gift"], perfil:["Meu perfil","user"]
+  armario:["Armário","shirt"], missoes:["Missões","target"], conquistas:["Conquistas","trophy"], recompensas:["Recompensas","gift"], perfil:["Meu perfil","user"]
 };
 const tones = {green:"var(--accent)",purple:"var(--purple)",blue:"var(--blue)",orange:"var(--orange)"};
 const main=document.querySelector("main"), dialog=document.querySelector("dialog");
@@ -51,14 +54,14 @@ function avatar(value) {
   const initials=state.profile.name.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("");
   return esc(initials.toLocaleUpperCase("pt-BR"));
 }
-let demo=true, ready=false, account=null, legacyReady=false, busy=false, period=7, chartMetric="kcal", weekly=false, showHistory="all", unread=false, toastTimer;
+let demo=true, ready=false, account=null, legacyReady=false, busy=false, period=7, chartMetric="kcal", gearFilter="all", weekly=false, showHistory="all", unread=false, toastTimer;
 let today=dayKey(Date.now()), state=demoPlayer(Date.now());
 let page=pages[location.hash.slice(1)]?location.hash.slice(1):"inicio";
 
 const dateLabel=new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"numeric",month:"long",timeZone:"America/Sao_Paulo"});
 
 function nav() {
-  const groups=[["Diário",["inicio","alimentacao","treinos"]],["Progressão",["missoes","conquistas","recompensas"]],["Conta",["perfil"]]];
+  const groups=[["Diário",["inicio","alimentacao","treinos"]],["Progressão",["armario","missoes","conquistas","recompensas"]],["Conta",["perfil"]]];
   document.querySelector("#nav").innerHTML=groups.map(([label, links])=>`<div class="nav-group"><p class="nav-label">${label}</p>${links.map(key=>`<a href="#${key}" class="nav-item ${page===key?"active":""}" ${page===key?'aria-current="page"':""}>${icon(pages[key][1])}${pages[key][0]}</a>`).join("")}</div>`).join("");
   document.querySelector("#breadcrumb").textContent=account?pages[page][0]:"Demonstração";
 
@@ -133,30 +136,40 @@ function badgeCard(badge,compact=false) {
   return `<article class="badge ${at?"":"locked"}" style="--tone:${tones[badge.tone]}">${tile(at?badge.icon:"lock",badge.tone)}<div class="badge-copy"><strong>${badge.name}</strong><small class="rarity">${badge.rarity}</small>${compact?"":`<small>${badge.condition}</small>`}<small class="badge-state">${status}</small></div></article>`;
 }
 
+function avatarStage(creator=false) {
+  const label=creator?"Prévia da aparência do personagem":"Personagem com os itens equipados";
+  return `<div class="avatar-stage"><canvas ${creator?"data-creator-avatar":"data-avatar"} role="img" aria-label="${label}"></canvas><span class="stage-shadow" aria-hidden="true"></span></div>`;
+}
+const itemArt=item=>`<canvas data-item="${item.id}" aria-hidden="true"></canvas>`;
+
 function character(player) {
-  const title=state.profile.title;
-  return `<section class="character-panel" aria-labelledby="character-heading">
-    <div class="spread character-top"><h2 class="panel-title" id="character-heading">Seu personagem</h2>${go("Histórico de XP","","recompensas","text-link")}</div>
-    <div class="level-line"><span class="level-number">${player.level}</span><div class="level-info"><span class="level-label">Nível atual</span><strong>${player.rank}${title!==player.rank?` <span class="level-title">· ${esc(title)}</span>`:""}</strong></div></div>
-    <div class="spread xp-count"><span>Experiência</span><strong>${nf(player.xp)} / ${nf(player.goal)} XP</strong></div>
-    ${progress(player.xp,player.goal,"Experiência do nível")}
-    <p class="xp-next">${nf(player.goal-player.xp)} XP para chegar ao nível ${player.level+1}</p>
+  const next=nextCosmetic(player.level);
+  const needed=next?Array.from({length:next.level-1},(_,i)=>goalByLevel(i+1)).reduce((a,b)=>a+b,0)-state.xp:0;
+  const rank=state.profile.title===player.rank?player.rank:player.rank+" · "+state.profile.title;
+  return `<section class="game-banner" aria-labelledby="character-heading">
+    ${avatarStage()}
+    <div class="game-status">
+      <h2 id="character-heading">${esc(state.profile.name)}</h2><p class="game-rank">${esc(rank)}</p>
+      <div class="spread xp-count"><strong>Nível ${player.level}</strong><span>${nf(player.xp)} / ${nf(player.goal)} XP</span></div>
+      ${progress(player.xp,player.goal,"Experiência do nível","orange")}
+      <div class="actions">${go("Abrir armário","shirt","armario","primary")}${go("Histórico de XP","","recompensas","text-link")}</div>
+    </div>
+    <div class="next-loot">${next?`<span class="loot-label">Próximo desbloqueio</span>${itemArt(next)}<strong>${next.name}</strong><small>Nível ${next.level} · faltam ${nf(needed)} XP</small>`:`${icon("check")}<strong>Coleção completa</strong><small>Todos os itens foram desbloqueados.</small>`}</div>
   </section>`;
 }
-
 function dashboard() {
   const player=levelInfo(state.xp), stats=dayStats(today), seq=streak(state,today);
   const target=state.profile.target, daily=missionList(state,today), earned=Object.keys(state.unlocked).length;
   const date=dateLabel.format(new Date());
   const subtitle=date.charAt(0).toLocaleUpperCase("pt-BR")+date.slice(1);
   const controls=btn("Registrar refeição","plus","food","primary")+go(state.session?"Retomar treino":"Iniciar treino","play","treinos");
-  return heading("Visão geral",subtitle,controls)+`
+  return heading("Seu diário",subtitle,controls)+character(player)+`
     <div class="dashboard-grid">
       <div class="diary-column">
         <section class="daily-summary" aria-labelledby="daily-heading">
           <h2 class="panel-title" id="daily-heading">Hoje</h2>
           <div class="stats stats-three">
-            ${stat("Calorias registradas","flame","green",(stats.estimated?"≈ ":"")+nf(stats.kcal),"kcal",target?"Meta de "+nf(target)+" kcal":"Sem meta definida",target?progress(stats.kcal,target,"Meta de calorias"):"")}
+            ${stat("Calorias","flame","green",(stats.estimated?"≈ ":"")+nf(stats.kcal),"kcal",target?"Meta de "+nf(target)+" kcal":"Sem meta definida",target?progress(stats.kcal,target,"Meta de calorias"):"")}
             ${stat("Treino ativo","clock","blue",stats.mins,"min",stats.sessions?nf(stats.sessions)+(stats.sessions===1?" sessão":" sessões"):"Sem sessões registradas")}
             ${stat("Sequência","bolt","orange",seq,seq===1?"dia":"dias","Inclui dias de recuperação")}
           </div>
@@ -164,11 +177,10 @@ function dashboard() {
         ${chart()}
       </div>
       <div class="progress-column">
-        ${character(player)}
         <section class="panel missions-panel"><div class="spread">${panelTitle("Missões de hoje")}${go("Ver todas","","missoes","text-link")}</div><div class="mission-list">${daily.map(missionRow).join("")}</div></section>
+        <section class="achievements-panel dashboard-badges"><div class="spread">${panelTitle("Conquistas",nf(earned)+" de "+nf(badges.length)+" desbloqueadas")}${go("Ver coleção","","conquistas","text-link")}</div><div class="badge-strip">${badges.slice(0,3).map(badge=>badgeCard(badge,true)).join("")}</div></section>
       </div>
-    </div>
-    <section class="achievements-panel"><div class="spread">${panelTitle("Conquistas",nf(earned)+" de "+nf(badges.length)+" desbloqueadas")}${go("Ver coleção","","conquistas","text-link")}</div><div class="badge-strip">${badges.slice(0,4).map(badge=>badgeCard(badge,true)).join("")}</div></section>`;
+    </div>`;
 }
 function foodPage() {
   const stats=dayStats(today), diary=state.food.filter(item=>showHistory==="all"||item.day===today);
@@ -222,14 +234,68 @@ const submit=label=>`<div class="form-actions"><button class="btn primary" type=
 function accountButtons() {
   return btn("Entrar","","login","plain")+btn("Criar conta","","signup","primary");
 }
+const appearanceLabels={skin:"Tom de pele",hair:"Cabelo",hairColor:"Cor do cabelo"};
+function appearanceFields(appearance) {
+  return Object.entries(appearanceOptions).map(([key,options])=>
+    select(appearanceLabels[key],key,options.map(({id,name})=>[id,name]),appearance[key])
+  ).join("");
+}
+
+function gearCard(item,level,equipment) {
+  const equipped=equipment[item.slot]===item.id;
+  const locked=level<item.level;
+  const isDefault=defaultEquipment[item.slot]===item.id;
+  const action=equipped&&!isDefault?"Remover":"Equipar";
+  const status=locked?"Nível "+item.level:equipped?"Equipado":"Disponível";
+  const rarity={Comum:"common",Rara:"rare","Épica":"epic","Lendária":"legendary"}[item.rarity];
+  return `<article class="gear-card ${equipped?"equipped":locked?"locked":""}" data-cosmetic="${item.id}">
+    <div class="gear-art">${itemArt(item)}</div>
+    <div class="gear-meta"><span data-rarity="${rarity}">${item.rarity}</span><span>${status}</span></div>
+    <h3 class="gear-name">${item.name}</h3>
+    ${locked||equipped&&isDefault?`<span class="gear-state">${locked?"Desbloqueie ao subir de nível":"Item inicial"}</span>`:`<button type="button" class="btn gear-button" data-action="gear" data-slot="${item.slot}" data-gear="${equipped?"":item.id}" aria-label="${action} ${item.name}">${action}</button>`}
+  </article>`;
+}
+
+function wardrobePage() {
+  const player=levelInfo(state.xp);
+  const {appearance,equipment}=characterOf(state.profile);
+  const count=unlockedCosmetics(player.level).length;
+  const visible=gearFilter==="all"?cosmetics:cosmetics.filter(item=>item.slot===gearFilter);
+  const filters=[["all","Todos"],...Object.entries(slots)];
+  return heading("Armário","Equipe os itens que você desbloqueia com XP.")+`
+    <div class="wardrobe-layout">
+      <section class="avatar-console panel">
+        ${panelTitle(esc(state.profile.name),"Nível "+player.level+" · "+player.rank)}
+        ${avatarStage()}
+        <dl class="equipment-list">${Object.entries(slots).map(([slot,label])=>`<div><dt>${label}</dt><dd>${cosmeticById(equipment[slot])?.name??"Vazio"}</dd></div>`).join("")}</dl>
+        <details class="appearance-editor"><summary>Editar aparência</summary>
+          <form data-form="appearance" data-appearance-form><div class="field-grid">${appearanceFields(appearance)}</div>${submit("Salvar aparência")}</form>
+        </details>
+      </section>
+      <section class="inventory-panel" aria-labelledby="inventory-heading">
+        <div class="spread inventory-head"><h2 class="panel-title" id="inventory-heading">Coleção</h2><span class="inventory-count">${count} de ${cosmetics.length} itens</span></div>
+        <div class="tabs inventory-filters" role="group" aria-label="Filtrar coleção">${filters.map(([id,label])=>`<button type="button" data-gear-filter="${id}" aria-pressed="${gearFilter===id}">${label}</button>`).join("")}</div>
+        <div class="gear-grid">${visible.map(item=>gearCard(item,player.level,equipment)).join("")}</div>
+      </section>
+    </div>`;
+}
+
 function onboarding() {
   const importOption=legacyReady
     ? btn("Vincular diário do ChatGPT","","link")
     : '<a class="btn" href="/signin-with-chatgpt?return_to=/%23perfil" target="_top">Conectar diário anterior</a>';
-  return heading("Seu personagem","Crie seu personagem ou vincule um diário já existente.")+`
-    <section class="panel profile-form">${panelTitle("Criar personagem")}
-      <form data-form="enroll" class="below">${input("Nome do jogador","name",'required maxlength="40" autocomplete="nickname"')}${submit("Começar meu diário")}</form>
-    </section>
+  return heading("Criar personagem","Escolha a aparência inicial. Você pode mudá-la no armário.")+`
+    <div class="creator-layout">
+      <section class="avatar-console panel" aria-label="Prévia do personagem">${avatarStage(true)}</section>
+      <section class="creator-form panel">
+        ${panelTitle("Aparência inicial")}
+        <form data-form="enroll" data-appearance-form>
+          ${input("Nome do jogador","name",'required maxlength="40" autocomplete="nickname"')}
+          <div class="field-grid">${appearanceFields(defaultAppearance)}</div>
+          ${submit("Criar personagem")}
+        </form>
+      </section>
+    </div>
     <section class="panel below profile-form">${panelTitle("Já tinha um diário?")}
       <p class="hint">Se você usava a GGsaude com o ChatGPT, confirme o acesso à conta anterior para continuar do mesmo ponto.</p>
       <div class="actions">${importOption}${btn("Sair da conta","","logout","plain")}</div>
@@ -237,12 +303,12 @@ function onboarding() {
 }
 function profilePage() {
   const p=state.profile;
-  return heading("Meu perfil","Escolha sua aparência, seu título e sua meta alimentar.")+`<section class="panel profile-form">${panelTitle("Personagem")}
+  return heading("Meu perfil","Personalize seu título, ícone de perfil e meta alimentar.",go("Editar personagem","shirt","armario"))+`<section class="panel profile-form">${panelTitle("Personagem")}
     <div class="row below"><span class="avatar ${p.frame==="Aura de ferro"?"iron-frame":""}">${avatar(p.avatar)}</span><div class="row-content"><strong>${esc(p.name)}</strong><small>Nível ${levelInfo(state.xp).level} · ${levelInfo(state.xp).rank} · ${nf(state.xp)} XP acumulados</small></div></div>
     <form data-form="profile" class="below"><div class="field-grid">
     ${input("Nome do jogador","name",`required maxlength="40" value="${esc(p.name)}"`)}
     ${input("Meta diária em kcal (opcional)","target",`type="number" step="1" min="1" max="9999" value="${p.target??""}"`)}
-    ${select("Avatar","avatar",state.avatars.map(x=>[x,x==="retrato"?"Iniciais do nome":x]),p.avatar)}
+    ${select("Ícone de perfil","avatar",state.avatars.map(x=>[x,x==="retrato"?"Iniciais do nome":x]),p.avatar)}
     ${select("Título","title",state.titles.map(x=>[x,x]),p.title)}
     ${select("Moldura","frame",["Padrão",...(state.unlocked["iron-week"]?["Aura de ferro"]:[])].map(x=>[x,x]),p.frame??"Padrão")}</div>${submit("Salvar perfil")}</form>
     </section><section class="panel below profile-form">${panelTitle("Conta")}<p class="hint">${demo?"Crie uma conta para salvar seu próprio diário.":esc(account.email)}</p>
@@ -250,12 +316,25 @@ function profilePage() {
 }
 
 
-const views={inicio:dashboard,alimentacao:foodPage,treinos:workoutPage,missoes:missionsPage,conquistas:achievementsPage,recompensas:rewardsPage,perfil:profilePage};
+const views={inicio:dashboard,alimentacao:foodPage,treinos:workoutPage,armario:wardrobePage,missoes:missionsPage,conquistas:achievementsPage,recompensas:rewardsPage,perfil:profilePage};
 function render() {
   today=dayKey(Date.now());
   nav();
   main.innerHTML=account && demo ? onboarding() : views[page]();
+  paintSprites(main);
   tick();
+}
+function appearanceFrom(form) {
+  const values=new FormData(form);
+  return Object.fromEntries(Object.keys(appearanceOptions).map(key=>[key,values.get(key)]));
+}
+function paintSprites(container) {
+  const character=characterOf(state.profile);
+  container.querySelectorAll("canvas[data-avatar]").forEach(canvas=>drawAvatar(canvas,character));
+  container.querySelectorAll("canvas[data-creator-avatar]").forEach(canvas=>drawAvatar(canvas,{
+    appearance:defaultAppearance,equipment:defaultEquipment
+  }));
+  container.querySelectorAll("canvas[data-item]").forEach(canvas=>drawItem(canvas,cosmeticById(canvas.dataset.item)));
 }
 function tick() {
   const timer=document.querySelector("#timer");
@@ -273,6 +352,7 @@ function notice(message, level=false) {
 }
 function modal(title,body) {
   dialog.innerHTML=`<div class="spread dialog-head"><h2 class="panel-title" id="dialog-title">${title}</h2><button type="button" aria-label="Fechar" class="icon-button" data-action="close">${icon("close")}</button></div>${body}`;
+  paintSprites(dialog);
   if(!dialog.open) dialog.showModal();
   dialog.querySelector("form input, .recovery-code input")?.focus();
 }
@@ -413,18 +493,36 @@ async function mutate(kind, payload={}, source) {
       if(kind==="enroll") {demo=false; location.hash="#inicio";}
     }
     const gained=state.xp-before.xp;
-    const raised=levelInfo(state.xp).level>levelInfo(before.xp).level;
+    const previousLevel=levelInfo(before.xp).level;
+    const currentLevel=levelInfo(state.xp).level;
+    const raised=currentLevel>previousLevel;
+    const newItems=raised?unlockedCosmetics(currentLevel).filter(item=>item.level>previousLevel):[];
     const newMission=state.history.find(x=>x.label.startsWith("Missão")&&!before.history.some(old=>old.key===x.key));
     const newBadge=badges.find(x=>state.unlocked[x.id]&&!before.unlocked[x.id]);
     if(gained>0||newBadge) unread=true;
     if(dialog.open) dialog.close();
     render();
     if(kind==="enroll") notice("Personagem criado. Seu diário está pronto.");
+    else if(newItems.length) showUnlock(currentLevel,newItems);
     else if(raised) notice(`Você subiu para o nível ${levelInfo(state.xp).level}! +${gained} XP${newMission?" · "+newMission.label:""}`,true);
     else if(newMission||newBadge||gained>0) notice([gained>0?"+"+gained+" XP":"",newMission?.label,newBadge?.name].filter(Boolean).join(" · "));
-    else notice(({food:"Refeição registrada",start:"Cronômetro iniciado",pause:"Descanso iniciado",resume:"Treino retomado",finish:"Sessão salva",exercise:"Exercício adicionado",discard:"Sessão descartada",rest:"Recuperação registrada",profile:"Perfil atualizado"})[kind]||"Registro salvo");
+    else notice(({equip:payload.item?"Item equipado":"Equipamento atualizado",appearance:"Aparência atualizada",food:"Refeição registrada",start:"Cronômetro iniciado",pause:"Descanso iniciado",resume:"Treino retomado",finish:"Sessão salva",exercise:"Exercício adicionado",discard:"Sessão descartada",rest:"Recuperação registrada",profile:"Perfil atualizado"})[kind]||"Registro salvo");
+    if(kind==="appearance") {
+      const editor=main.querySelector(".appearance-editor");
+      if(editor) {
+        editor.open=true;
+        editor.querySelector("summary").focus();
+      }
+    } else if(kind==="equip" && source?.closest("[data-cosmetic]")) {
+      const item=source.closest("[data-cosmetic]").dataset.cosmetic;
+      main.querySelector('[data-cosmetic="'+item+'"] button')?.focus();
+    }
   } catch(error) { notice(error.message || "Não foi possível salvar."); }
   finally {busy=false; if(trigger) trigger.disabled=false;}
+}
+function showUnlock(level,items) {
+  const cards=items.map(item=>`<div class="unlock-item">${itemArt(item)}<div><strong>${item.name}</strong><small>${item.rarity}</small></div></div>`).join("");
+  modal("Nível "+level+" alcançado",`<div class="unlock-items">${cards}</div><div class="actions">${btn("Ver no armário","shirt","open-wardrobe","primary")}${btn("Continuar","","close","plain")}</div>`);
 }
 function closeMenu() {
   document.querySelector(".sidebar").classList.remove("open");
@@ -451,6 +549,9 @@ document.addEventListener("click",event=>{
   } else if(element.dataset.metric) {
     chartMetric=element.dataset.metric;render();
     main.querySelector('[data-metric="'+chartMetric+'"]')?.focus();
+  } else if(element.dataset.gearFilter) {
+    gearFilter=element.dataset.gearFilter;render();
+    main.querySelector('[data-gear-filter="'+gearFilter+'"]')?.focus();
   } else if(element.dataset.week) {
     weekly=element.dataset.week==="true";render();
     main.querySelector('[data-week="'+weekly+'"]')?.focus();
@@ -464,6 +565,13 @@ document.addEventListener("click",event=>{
     else if(command==="finish") finishForm();
     else if(["login","signup","recover"].includes(command)) accountModal(command);
     else if(command==="link" || command==="logout") accountAction(command,{},element);
+    else if(command==="gear") mutate("equip",{slot:element.dataset.slot,item:element.dataset.gear},element);
+    else if(command==="open-wardrobe") {
+      dialog.close();
+      gearFilter="all";
+      if(page==="armario") render();
+      else location.hash="#armario";
+    }
     else if(command==="close") dialog.close();
     else if(command==="discard") modal("Descartar sessão?",'<form data-form="discard"><p class="hint">Os exercícios desta sessão serão removidos.</p>'+submit("Descartar sessão")+"</form>");
     else mutate(command,{},element);
@@ -483,7 +591,21 @@ document.addEventListener("submit",event=>{
     return;
   }
   if(kind==="food") data.estimated=data.estimated==="on";
+  if(form.matches("[data-appearance-form]")) {
+    data.appearance=appearanceFrom(form);
+    Object.keys(appearanceOptions).forEach(key=>delete data[key]);
+  }
   mutate(kind,data,form);
+});
+document.addEventListener("change",event=>{
+  const form=event.target.closest("[data-appearance-form]");
+  if(!form || !Object.hasOwn(appearanceOptions,event.target.name)) return;
+  const creator=form.dataset.form==="enroll";
+  const canvas=main.querySelector(creator?"canvas[data-creator-avatar]":"canvas[data-avatar]");
+  if(canvas) drawAvatar(canvas,{
+    appearance:appearanceFrom(form),
+    equipment:creator?defaultEquipment:characterOf(state.profile).equipment
+  });
 });
 document.addEventListener("keydown",event=>{
   if(event.key!=="Escape" || dialog.open || !document.querySelector(".sidebar").classList.contains("open")) return;
