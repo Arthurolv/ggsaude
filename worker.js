@@ -90,8 +90,8 @@ export function handler(assets) {
       if(!["GET","HEAD"].includes(request.method))return new Response(null,{status:405});
       const asset=Object.hasOwn(assets,path)?assets[path]:null;
       if(!asset)return new Response("Página indisponível",{status:404,headers:security});
-      const [type,content,encoded]=asset;
-      return new Response(request.method==="HEAD"?null:encoded?Uint8Array.from(atob(content),char=>char.charCodeAt(0)):content,{
+      const [type,content]=asset;
+      return new Response(request.method==="HEAD"?null:content,{
         headers:{...security,"Content-Type":type}
       });
     }

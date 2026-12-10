@@ -8,13 +8,11 @@ const assetFiles=[
   ["/","index.html","text/html; charset=utf-8"],
   ["/style.css","style.css","text/css; charset=utf-8"],
   ["/app.js","app.js","text/javascript; charset=utf-8"],
-  ["/game.js","game.js","text/javascript; charset=utf-8"],
-  ["/hero.webp","hero.webp","image/webp",true],
-  ["/avatar.webp","avatar.webp","image/webp",true]
+  ["/game.js","game.js","text/javascript; charset=utf-8"]
 ];
 export async function readAssets(){
-  const entries=await Promise.all(assetFiles.map(async ([path,file,type,binary])=>[
-    path,[type,await readFile(join(root,"web",file),binary?"base64":"utf8"),Boolean(binary)]
+  const entries=await Promise.all(assetFiles.map(async ([path,file,type])=>[
+    path,[type,await readFile(join(root,"web",file),"utf8")]
   ]));
   return Object.fromEntries(entries);
 }
