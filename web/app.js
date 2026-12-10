@@ -1,0 +1,340 @@
+
+import {applyAction, badges, dayKey, demoPlayer, duration, levelInfo, meals, missionList, shift, streak} from "./game.js";
+
+const paths = {
+  pulse:'<path d="M2 12h5l3-7 4 14 3-7h5"/>',
+  home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
+  apple:'<path d="M12 8c-1.5-2-4-2.5-6-1.2C2 9 3 16 6 20c2 2 4 0 6 0s4 2 6 0c3-4 4-11 0-13.2-2-1.3-4.5-.8-6 1.2Zm0-2c0-2 1.5-4 4-4M10 3l2 3"/>',
+  dumbbell:'<path d="m6 6-2 2 12 12 2-2M8 4 6 6l12 12 2-2M3 14l11-11m-4 18 11-11M12 5l7 7M5 12l7 7"/>',
+  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  trophy:'<path d="M8 21h8m-4-4v4M7 4h10v7a5 5 0 0 1-10 0zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4"/>',
+  gift:'<path d="M3 8h18v4H3zm2 4h14v9H5zM12 8v13m0-13C6 8 5 6 6 4s5-1 6 4Zm0 0c6 0 7-2 6-4s-5-1-6 4Z"/>',
+  user:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>',
+  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10m-8 13h4"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  play:'<path d="m8 5 12 7-12 7z"/>',
+  bolt:'<path d="m13 2-9 12h7l-1 8L21 9h-8z"/>',
+  flame:'<path d="M12 22a8 8 0 0 0 8-8c0-3-2-6-4-8 0 3-1 4-2 4 0-4-2-6-4-8 0 4-2 6-4 8-1 1-2 3-2 5a8 8 0 0 0 8 7Z"/><path d="M12 22c-4-2-3-5 0-8 0 3 5 5 0 8Z"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  moon:'<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/><path d="M17 3v5m-2.5-2.5h5"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
+  chart:'<path d="M4 4v16h17M8 15v-3m5 3V8m5 7V5"/>',
+  foot:'<path d="M6 17c0-4 3-3 3-9s7-7 8-2c1 3-1 7-3 9l-3 4c-2 3-5 1-5-2Z"/>',
+  shield:'<path d="m12 22 6-5 2-5V5l-8-3-8 3v7l2 5z"/><path d="m8 12 3 3 5-6"/>',
+  gem:'<path d="m3 9 4-5h10l4 5-9 12zM3 9h18M9 9l3 12 3-12"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 4 2 2v4l4 3 3-1 3 1 4-3v-4l2-2-2-4-3-1-1-3z"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  chevron:'<path d="m9 18 6-6-6-6"/>'
+};
+const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]||paths.bolt}</svg>`;
+const pages = {
+  inicio:["Visão geral","home"], alimentacao:["Alimentação","apple"], treinos:["Treinos","dumbbell"],
+  missoes:["Missões","target"], conquistas:["Conquistas","trophy"], recompensas:["Recompensas","gift"], perfil:["Meu perfil","user"]
+};
+const tones = {green:"var(--green)",purple:"var(--purple)",blue:"var(--blue)",orange:"var(--orange)"};
+const main=document.querySelector("main"), dialog=document.querySelector("dialog");
+const fmt=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:1});
+const nf=value=>fmt.format(value);
+const timeDate=at=>new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short"}).format(at);
+const esc=value=>String(value??"").replace(/[&<>"']/g, char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+const btn=(label,key,command,cls="")=>`<button type="button" class="btn ${cls}" data-action="${command}">${key?icon(key):""}${label}</button>`;
+const go=(label,key,page,cls="")=>`<a class="btn ${cls}" href="#${page}">${key?icon(key):""}${label}</a>`;
+const tile=(key,tone)=>`<span class="tile" style="--tone:${tones[tone]}">${icon(key)}</span>`;
+const progress=(value,total,label,tone="green")=>`<div class="progress" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${Math.min(value,total)}" style="--tone:${tones[tone]}"><span style="--p:${Math.max(0,Math.min(100,value/total*100))}%"></span></div>`;
+const empty=label=>`<p class="empty">${label}</p>`;
+const heading=(title,subtitle,actions="",eyebrow="")=>`<div class="page-head"><div>${eyebrow?`<div class="eyebrow">${icon("bolt")}${eyebrow}</div>`:""}<h1>${title}</h1><p>${subtitle}</p></div>${actions?`<div class="actions">${actions}</div>`:""}</div>`;
+const panelTitle=(title,key,sub="")=>`<div><h2 class="panel-title">${icon(key)}${title}</h2>${sub?`<p class="panel-sub">${sub}</p>`:""}</div>`;
+const clock=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,"0")).join(":");
+const avatar=(value)=>value==="retrato"?'<img src="/avatar.webp" alt="">':esc(value);
+let demo=true, ready=false, auth=false, backendError=false, busy=false, period=7, weekly=false, showHistory="all", unread=false, toastTimer;
+let today=dayKey(Date.now()), state=demoPlayer(Date.now());
+let page=pages[location.hash.slice(1)]?location.hash.slice(1):"inicio";
+
+function nav() {
+  document.querySelector("#nav").innerHTML=[["DIÁRIO",["inicio","alimentacao","treinos"]],["PROGRESSÃO",["missoes","conquistas","recompensas"]],["CONTA",["perfil"]]].map(([label, links])=>`<div class="nav-group"><p class="nav-label">${label}</p>${links.map(key=>`<a href="#${key}" class="nav-item ${page===key?"active":""}" ${page===key?'aria-current="page"':""}>${icon(pages[key][1])}${pages[key][0]}</a>`).join("")}</div>`).join("");
+  document.querySelector("#breadcrumb").textContent=pages[page][0];
+  const player=levelInfo(state.xp);
+  document.querySelector("#side-profile").innerHTML=`<span class="avatar ${state.profile.frame==="Aura de ferro"?"iron-frame":""}">${avatar(state.profile.avatar)}</span><section><strong>${esc(state.profile.name)}</strong><small>Nível ${player.level} · ${player.rank}</small></section>${icon("chevron")}`;
+  document.querySelector("#top-profile").innerHTML=avatar(state.profile.avatar);
+  document.querySelector("#top-profile").classList.toggle("iron-frame",state.profile.frame==="Aura de ferro");
+  document.querySelector("#top-date").textContent=new Intl.DateTimeFormat("pt-BR",{day:"numeric",month:"long",timeZone:"America/Sao_Paulo"}).format(new Date());
+  document.querySelector("#bell-dot").hidden=!unread;
+}
+function stat(label,key,tone,value,unit,caption,bar="") {
+  return `<article class="stat"><div class="stat-top">${tile(key,tone)}${label}</div><p class="stat-value">${value} <span>${unit}</span></p><small>${caption}</small>${bar}</article>`;
+}
+const sum=(arr,key)=>arr.reduce((total,item)=>total+(item[key]??0),0);
+function dayStats(day) {
+  const food=state.food.filter(entry=>entry.day===day);
+  const workouts=state.workouts.filter(entry=>entry.day===day);
+  return {kcal:sum(food,"kcal"),mins:Math.round(sum(workouts,"active")/60),estimated:food.some(entry=>entry.estimated),logged:food.length>0};
+}
+function missionRow(m) {
+  const done=state.history.some(event=>event.key===m.key);
+  return `<div class="mission">${tile(done?"check":m.icon,m.tone)}<div class="mission-content"><strong>${m.name}</strong><small>${done?"Concluída":m.description} · ${m.value}/${m.total}</small>${progress(m.value,m.total,m.name,m.tone)}</div><span class="reward">+${m.xp} XP</span></div>`;
+}
+function chart() {
+  const days=Array.from({length:period},(_,i)=>shift(today,i-period+1));
+  const samples=days.map(dayStats);
+  const maxFood=Math.max(1000,Math.ceil(Math.max(...samples.map(x=>x.kcal))/1000)*1000);
+  const maxMins=Math.max(30,Math.ceil(Math.max(...samples.map(x=>x.mins))/30)*30);
+  const weekdays=new Intl.DateTimeFormat("pt-BR",{weekday:"short",timeZone:"UTC"});
+  const dayLabels=days.map(day=>period===7?weekdays.format(new Date(day+"T12:00:00Z")).replace(".",""):day.slice(8));
+  return `<section class="panel"><div class="spread">${panelTitle("Sua atividade","chart","Calorias registradas e minutos ativos")}<div class="tabs" aria-label="Período">${[7,30].map(days=>`<button data-period="${days}" aria-pressed="${period===days}">${days} dias</button>`).join("")}</div></div>
+  <div class="plot" aria-hidden="true"><div class="axis"><span>${nf(maxFood)}</span><span>${nf(maxFood/2)}</span><span>0</span></div><div class="graph">${samples.map((x,i)=>`<div class="chart-day" title="${dayLabels[i]} · ${x.estimated?'aprox. ':''}${nf(x.kcal)} kcal · ${x.mins} min"><i class="bar" style="--tone:var(--green);--p:${x.kcal/maxFood*100}%"></i><i class="bar" style="--tone:var(--purple);--p:${x.mins/maxMins*100}%"></i>${period===7||i%7===1?`<small>${dayLabels[i]}</small>`:""}</div>`).join("")}</div></div>
+  <div class="legend"><span><i style="--tone:var(--green)"></i>Calorias (kcal)</span><span><i style="--tone:var(--purple)"></i>Treino (min · escala 0–${maxMins})</span></div>
+  <details class="chart-table"><summary>Ver dados do gráfico</summary><table><thead><tr><th>Data</th><th>Calorias</th><th>Treino</th></tr></thead><tbody>${samples.map((x,i)=>`<tr><td>${days[i].slice(8)}/${days[i].slice(5,7)}</td><td>${x.logged?(x.estimated?"≈ ":"")+nf(x.kcal)+" kcal":"—"}</td><td>${x.mins} min</td></tr>`).join("")}</tbody></table></details></section>`;
+}
+function badgeCard(badge) {
+  const at=state.unlocked[badge.id];
+  return `<article class="badge ${at?"":"locked"}" style="--tone:${tones[badge.tone]}">${tile(at?badge.icon:"lock",badge.tone)}<strong>${badge.name}</strong><small class="rarity">${badge.rarity}</small><small>${badge.condition}</small><small>${at?"Desbloqueada em "+timeDate(at):"Bloqueada"}</small></article>`;
+}
+function dashboard() {
+  const player=levelInfo(state.xp), stats=dayStats(today), seq=streak(state,today);
+  const target=state.profile.target, daily=missionList(state,today);
+  const earned=Object.keys(state.unlocked).length;
+  return heading("Painel de comando",`Olá, ${esc(state.profile.name)}! Sua evolução começa com o que você faz hoje.`,
+    btn("Registrar refeição","plus","food")+go(state.session?"Retomar treino":"Iniciar treino","play","treinos","primary"),demo?"VISÃO GERAL · DEMONSTRAÇÃO":"VISÃO GERAL")+
+    `<section class="hero" aria-label="Progresso do personagem"><div class="hero-body"><div class="eyebrow">${icon("bolt")}Progresso do personagem</div><div class="hero-level"><span class="level-gem" aria-hidden="true">${player.level}</span><div><h2>Nível ${player.level}</h2><p class="hero-class">${player.rank} · ${esc(state.profile.title)}</p></div></div>
+    <div class="spread xp-count"><strong>Experiência</strong><span><strong class="green">${nf(player.xp)}</strong> / ${nf(player.goal)} XP</span></div>${progress(player.xp,player.goal,"Experiência do nível")}
+    <p class="xp-next">${nf(player.goal-player.xp)} XP para o nível ${player.level+1}</p></div></section>
+    <section class="stats" aria-label="Indicadores de hoje">
+      ${stat("Calorias hoje","flame","green",(stats.estimated?"≈ ":"")+nf(stats.kcal),"kcal",target?"Meta diária de "+nf(target)+" kcal":"Meta diária opcional",target?progress(stats.kcal,target,"Meta de calorias"):"")}
+      ${stat("Tempo de treino","dumbbell","blue",stats.mins,"min","Tempo ativo de hoje")}
+      ${stat("Sequência","bolt","orange",seq,seq===1?"dia":"dias","Alimentação, treino ou descanso")}
+      ${stat("Conquistas","trophy","purple",earned,"/ "+badges.length,"Medalhas desbloqueadas")}
+    </section><div class="layout">${chart()}
+    <section class="panel"><div class="spread">${panelTitle("Missões diárias","target","Refeições, movimento e recuperação")}${go("Ver todas","","missoes","plain")}</div><div class="mission-list">${daily.map(missionRow).join("")}</div></section></div>
+    <section class="panel below"><div class="spread">${panelTitle("Conquistas","trophy")}${go("Ver coleção","","conquistas","plain")}</div><div class="badge-strip">${badges.slice(0,4).map(badgeCard).join("")}</div></section>${demo?`<p class="demo">Os dados de Rafa são fictícios. ${btn("Começar meu diário","","enroll")}</p>`:""}`;
+}
+function foodPage() {
+  const stats=dayStats(today), diary=state.food.filter(item=>showHistory==="all"||item.day===today);
+  const todays=state.food.filter(item=>item.day===today);
+  const macros=[["Proteínas","protein","blue"],["Carboidratos","carbs","purple"],["Gorduras","fat","orange"]].map(([label,key,tone])=>{
+    const known=todays.filter(x=>x[key]!==null&&x[key]!==undefined);
+    return stat(label,"apple",tone,known.length?(known.some(x=>x.estimated)?"≈ ":"")+nf(sum(known,key)):"—","g",known.length<todays.length?"Total parcial":known.length?"Informado hoje":"Sem dados hoje");
+  }).join("");
+  return heading("Alimentação","Acompanhe as refeições e os nutrientes que você registra.",btn("Registrar refeição","plus","food","primary"))+
+  `<div class="stats">${stat("Calorias hoje","flame","green",(stats.estimated?"≈ ":"")+nf(stats.kcal),"kcal",state.profile.target?"Meta de "+nf(state.profile.target)+" kcal":"Defina sua meta no perfil")}${macros}</div>
+   <section class="panel"><div class="spread">${panelTitle("Diário alimentar","apple")}<div class="tabs"><button data-history="today" aria-pressed="${showHistory==="today"}">Hoje</button><button data-history="all" aria-pressed="${showHistory==="all"}">Histórico</button></div></div>
+   <div class="rows">${diary.length?diary.map(x=>`<div class="row">${tile("apple","green")}<div class="row-content"><strong>${esc(x.name)}</strong><small>${x.meal} · ${nf(x.quantity)} ${x.unit} · ${timeDate(x.at)} · ${x.estimated?"Valores aproximados":"Valores informados"}</small></div><span class="reward">${x.estimated?"≈ ":""}${nf(x.kcal)} kcal</span></div>`).join(""):empty("Nenhum alimento registrado neste período.")}</div></section>`;
+}
+function exerciseText(exercise) {
+  return [exercise.sets===null?"":exercise.sets+" × "+exercise.reps,exercise.load===null?"":nf(exercise.load)+" kg",exercise.seconds===null?"":clock(exercise.seconds)].filter(Boolean).join(" · ");
+}
+function workoutPage() {
+  const s=state.session, records=new Map();
+  for(const w of state.workouts) for(const e of w.exercises) {
+    const key=e.name.toLocaleLowerCase("pt-BR");
+    const prev=records.get(key)??{name:e.name,load:null,reps:null,seconds:null};
+    for(const metric of ["load","reps","seconds"]) if(e[metric]!==null && (prev[metric]===null||e[metric]>prev[metric])) prev[metric]=e[metric];
+    records.set(key,prev);
+  }
+  return heading("Treinos","Registre exercícios, tempo ativo e intervalos.")+`
+  <div class="layout"><section class="panel">${panelTitle("Sessão de treino","clock",s?(s.running?"Em andamento":"Em descanso"):"Pronto para começar")}
+    <div class="timer" id="timer">00:00:00</div><p class="details" id="times">Treino ativo 00:00:00 · Descanso 00:00:00</p>
+    <div class="actions">${s?btn(s.running?"Pausar":"Retomar",s.running?"clock":"play",s.running?"pause":"resume","primary")+btn("Adicionar exercício","plus","exercise")+btn("Finalizar","check","finish")+btn("Descartar","","discard","plain"):btn("Iniciar treino","play","start","primary")}</div>
+    ${s?.exercises.length?`<div class="rows">${s.exercises.map(x=>`<div class="row"><div class="row-content"><strong>${esc(x.name)}</strong><small>${exerciseText(x)}</small></div></div>`).join("")}</div>`:""}
+    <p class="hint">A sessão vale XP com pelo menos 5 minutos de treino ativo e um exercício registrado. Use a pausa para contar o descanso.</p>
+  </section><section class="panel">${panelTitle("Recordes pessoais","trophy")}<div class="rows">${records.size?[...records.values()].map(x=>`<div class="row"><div class="row-content"><strong>${esc(x.name)}</strong><small>${[x.load!==null?"Maior carga "+nf(x.load)+" kg":"",x.reps!==null?"Mais repetições "+x.reps:"",x.seconds!==null?"Maior duração "+clock(x.seconds):""].filter(Boolean).join(" · ")}</small></div></div>`).join(""):empty("Seus recordes aparecem após a primeira sessão.")}</div></section></div>
+  <section class="panel below">${panelTitle("Histórico de treinos","dumbbell","As estimativas excluem o gasto em repouso.")}<div class="rows">${state.workouts.length?state.workouts.map(w=>`<details class="training-record"><summary>${timeDate(w.at)} · ${w.exercises.length} exercício(s) · ${clock(w.active+w.rest)} total</summary><p class="details">Ativo ${clock(w.active)} · Descanso ${clock(w.rest)}</p>${w.energy?`<p class="details">Gasto ativo estimado ≈ ${w.energy[0]}–${w.energy[1]} kcal. A faixa reflete a variação de intensidade e o gasto individual pode ficar fora dela.</p>`:""}<ul>${w.exercises.map(e=>`<li>${esc(e.name)} · ${exerciseText(e)}</li>`).join("")}</ul></details>`).join(""):empty("Nenhuma sessão concluída.")}</div></section>`;
+}
+function missionsPage() {
+  return heading("Missões","Ganhe XP ao registrar hábitos e inclua dias de recuperação.",btn("Registrar recuperação","moon","rest","primary"))+`
+  <section class="panel"><div class="spread">${panelTitle(weekly?"Missões semanais":"Missões diárias","target",weekly?"Renovam na segunda-feira":"Renovam à meia-noite, horário de Brasília")}<div class="tabs"><button data-week="false" aria-pressed="${!weekly}">Diárias</button><button data-week="true" aria-pressed="${weekly}">Semanais</button></div></div>
+  <div class="mission-list">${missionList(state,today,weekly).map(m=>missionRow(m)+(m.title?`<small class="muted">Título desbloqueável · ${m.title}</small>`:"")).join("")}</div>
+  <p class="hint">O XP de treino conta uma vez por dia. Registre a recuperação antes de iniciar um treino para que ela conte como a atividade do dia.</p></section>`;
+}
+function achievementsPage() {
+  return heading("Conquistas",`${Object.keys(state.unlocked).length} de ${badges.length} medalhas desbloqueadas.`)+`<div class="badge-grid">${badges.map(badgeCard).join("")}</div>`;
+}
+function rewardsPage() {
+  return heading("Recompensas","Equipe cosméticos no perfil e consulte a origem do seu XP.",go("Personalizar perfil","user","perfil","primary"))+`<div class="layout">
+  <section class="panel">${panelTitle("Histórico de XP","bolt")}<div class="rows">${state.history.length?state.history.map(x=>`<div class="row">${tile("bolt","green")}<div class="row-content"><strong>${esc(x.label)}</strong><small>${timeDate(x.at)}</small></div><span class="reward">+${x.xp} XP</span></div>`).join(""):empty("As recompensas em XP vão aparecer aqui.")}</div></section>
+  <section class="panel">${panelTitle("Coleção de cosméticos","gift")}<div class="rows">${state.titles.map(x=>`<div class="row">${tile("shield","purple")}<div class="row-content"><strong>${esc(x)}</strong><small>Título ${state.profile.title===x?"equipado":"disponível"}</small></div></div>`).join("")}</div><p class="hint">Avatares desbloqueados</p><div class="actions">${state.avatars.map(x=>`<span class="avatar" title="${x==="retrato"?"Retrato":esc(x)}">${avatar(x)}</span>`).join("")}</div><p class="hint">Moldura Aura de ferro · ${state.unlocked["iron-week"]?"Desbloqueada":"Complete Semana de Ferro"}</p></section></div>`;
+}
+const input=(label,name,attributes="")=>`<label class="field">${label}<input name="${name}" ${attributes}></label>`;
+const select=(label,name,options,current="")=>`<label class="field">${label}<select name="${name}">${options.map(([value,text])=>`<option value="${esc(value)}" ${value===current?"selected":""}>${esc(text)}</option>`).join("")}</select></label>`;
+const submit=label=>`<div class="form-actions"><button class="btn primary" type="submit">${label}</button></div>`;
+function profilePage() {
+  const p=state.profile;
+  return heading("Meu perfil","Escolha sua aparência, seu título e sua meta alimentar.")+`<section class="panel profile-form">${panelTitle("Personagem","user")}
+    <div class="row below"><span class="avatar ${p.frame==="Aura de ferro"?"iron-frame":""}">${avatar(p.avatar)}</span><div class="row-content"><strong>${esc(p.name)}</strong><small>Nível ${levelInfo(state.xp).level} · ${levelInfo(state.xp).rank} · ${nf(state.xp)} XP acumulados</small></div></div>
+    <form data-form="profile" class="below"><div class="field-grid">
+    ${input("Nome do jogador","name",`required maxlength="40" value="${esc(p.name)}"`)}
+    ${input("Meta diária em kcal (opcional)","target",`type="number" step="1" min="1" max="9999" value="${p.target??""}"`)}
+    ${select("Avatar","avatar",state.avatars.map(x=>[x,x==="retrato"?"Retrato original":x]),p.avatar)}
+    ${select("Título","title",state.titles.map(x=>[x,x]),p.title)}
+    ${select("Moldura","frame",["Padrão",...(state.unlocked["iron-week"]?["Aura de ferro"]:[])].map(x=>[x,x]),p.frame??"Padrão")}</div>${submit("Salvar perfil")}</form>
+    </section><section class="panel below profile-form">${panelTitle("Conta","settings")}<p class="hint">${demo?"A demonstração usa dados fictícios. Crie o perfil para guardar seus registros na conta.":"Seu diário está vinculado à sua conta do ChatGPT."} O acesso e a recuperação da conta são gerenciados pelo login do ChatGPT.</p>
+    <div class="actions">${demo?btn("Começar meu diário","","enroll","primary"):'<a class="btn" href="/signout-with-chatgpt?return_to=/" target="_top">Sair da conta</a>'}</div></section>`;
+}
+
+
+const views={inicio:dashboard,alimentacao:foodPage,treinos:workoutPage,missoes:missionsPage,conquistas:achievementsPage,recompensas:rewardsPage,perfil:profilePage};
+function render() {
+  today=dayKey(Date.now());
+  nav();
+  main.innerHTML=views[page]();
+  tick();
+}
+function tick() {
+  const timer=document.querySelector("#timer");
+  if(!timer||!state.session) return;
+  const {active,rest}=duration(state.session,Date.now());
+  timer.textContent=clock(active+rest);
+  document.querySelector("#times").textContent=`Treino ativo ${clock(active)} · Descanso ${clock(rest)}`;
+}
+function notice(message, level=false) {
+  const toast=document.querySelector("#toast");
+  toast.className=level?"level":"";
+  toast.textContent=message;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>toast.textContent="",6900);
+}
+function modal(title,body) {
+  dialog.innerHTML=`<div class="spread dialog-head"><h2 class="panel-title" id="dialog-title">${title}</h2><button type="button" aria-label="Fechar" class="icon-button" data-action="close">${icon("close")}</button></div>${body}`;
+  if(!dialog.open) dialog.showModal();
+}
+function foodForm() {
+  modal("Registrar refeição",`<form data-form="food"><p class="hint">Use o rótulo ou sua referência. Informe os valores para a quantidade que você consumiu.</p><div class="field-grid">
+    ${input("Alimento","name",'required maxlength="90" autocomplete="off"')}
+    ${select("Refeição","meal",meals.map(x=>[x,x]))}
+    ${input("Quantidade consumida","quantity",'type="number" required min=".1" max="9999" step=".1"')}
+    ${select("Unidade","unit",[["g","Gramas"],["mL","Mililitros"],["porção","Porções"]])}
+    ${input("Calorias da quantidade (kcal)","kcal",'type="number" required min="0" max="5000" step=".1"')}
+    ${input("Proteínas (g, opcional)","protein",'type="number" min="0" max="600" step=".1"')}
+    ${input("Carboidratos (g, opcional)","carbs",'type="number" min="0" max="1250" step=".1"')}
+    ${input("Gorduras (g, opcional)","fat",'type="number" min="0" max="550" step=".1"')}
+    </div><label class="check-field"><input type="checkbox" name="estimated" checked> Valores aproximados</label>${submit("Salvar refeição")}</form>`);
+}
+function exerciseForm() {
+  modal("Adicionar exercício",`<form data-form="exercise"><p class="hint">Preencha séries e repetições ou informe a duração do exercício. A carga é opcional.</p><div class="field-grid">
+    ${input("Exercício","name",'required maxlength="75"')}
+    ${input("Séries","sets",'type="number" min="1" max="100"')}
+    ${input("Repetições por série","reps",'type="number" min="1" max="1000"')}
+    ${input("Carga (kg)","load",'type="number" min="0" max="2000" step=".1"')}
+    ${input("Duração (segundos)","seconds",'type="number" min="1" max="21600"')}
+    </div>${submit("Adicionar à sessão")}</form>`);
+}
+function finishForm() {
+  if (!state.session?.exercises.length) {
+    notice("Adicione pelo menos um exercício antes de finalizar.");
+    return;
+  }
+  modal("Finalizar treino",`<form data-form="finish"><p class="hint">Para estimar o gasto ativo, informe peso e o tipo de sessão. A faixa cobre a variação de intensidade da categoria.</p><div class="field-grid">
+    ${input("Peso corporal (kg, opcional)","weight",'type="number" min="30" max="400" step=".1"')}
+    ${select("Tipo da sessão","intensity",[["","Sem estimativa"],["strength","Musculação"],["circuit","Circuito com peso corporal"]])}
+    </div><p class="hint">Referência <a href="https://pacompendium.com/conditioning-exercise/" target="_blank" rel="noopener noreferrer">Compêndio de Atividades Físicas</a></p>${submit("Salvar treino")}</form>`);
+}
+function enrollment() {
+  if(!ready) {notice("Aguarde a verificação da conta.");return;}
+  if(backendError) {notice("Não foi possível verificar a conta. Atualize a página para tentar novamente.");return;}
+  if(!auth) {
+    modal("Entrar na GGsaude",'<p class="hint">Entre ou crie uma conta no ChatGPT para guardar seu diário particular.</p><div class="form-actions"><a class="btn primary" href="/signin-with-chatgpt?return_to=/%23perfil" target="_top">Continuar com ChatGPT</a></div>');
+    return;
+  }
+  modal("Criar personagem",`<form data-form="enroll"><p class="hint">Seu diário começa no nível 1 com seu próprio histórico.</p>${input("Nome do jogador","name",'required maxlength="40"')}${submit("Criar personagem")}</form>`);
+}
+async function load() {
+  try {
+    const result=await fetch("/api/player",{cache:"no-store"});
+    if(!result.ok) throw new Error("Falha ao carregar");
+    const data=await result.json();
+    auth=data.auth;
+    if(data.player) {state=data.player; demo=false; render();}
+  } catch {backendError=true;}
+  finally {ready=true;}
+}
+async function mutate(kind, payload={}, source) {
+  if(busy) return;
+  if(!ready && kind==="enroll") return;
+  const before=state, action={...payload,type:kind,id:crypto.randomUUID()};
+  busy=true;
+  const trigger=source?.querySelector?.('button[type="submit"]')??(source?.matches?.("button")?source:null);
+  if(trigger) trigger.disabled=true;
+  try {
+    if(demo&&kind!=="enroll") {
+      state=applyAction(state,action);
+    } else {
+      const result=await fetch("/api/player",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(action)});
+      const data=await result.json();
+      if(!result.ok) throw new Error(data.error||"Não foi possível salvar.");
+      state=data.player;
+      if(kind==="enroll") {demo=false; location.hash="#inicio";}
+    }
+    const gained=state.xp-before.xp;
+    const raised=levelInfo(state.xp).level>levelInfo(before.xp).level;
+    const newMission=state.history.find(x=>x.label.startsWith("Missão")&&!before.history.some(old=>old.key===x.key));
+    const newBadge=badges.find(x=>state.unlocked[x.id]&&!before.unlocked[x.id]);
+    if(gained>0||newBadge) unread=true;
+    if(dialog.open) dialog.close();
+    render();
+    if(kind==="enroll") notice("Personagem criado. Seu diário está pronto.");
+    else if(raised) notice(`Você subiu para o nível ${levelInfo(state.xp).level}! +${gained} XP${newMission?" · "+newMission.label:""}`,true);
+    else if(newMission||newBadge||gained>0) notice([gained>0?"+"+gained+" XP":"",newMission?.label,newBadge?.name].filter(Boolean).join(" · "));
+    else notice(({food:"Refeição registrada",start:"Cronômetro iniciado",pause:"Descanso iniciado",resume:"Treino retomado",finish:"Sessão salva",exercise:"Exercício adicionado",discard:"Sessão descartada",rest:"Recuperação registrada",profile:"Perfil atualizado"})[kind]||"Registro salvo");
+  } catch(error) { notice(error.message || "Não foi possível salvar."); }
+  finally {busy=false; if(trigger) trigger.disabled=false;}
+}
+function closeMenu() {
+  document.querySelector(".sidebar").classList.remove("open");
+  document.querySelector("#menu").setAttribute("aria-expanded","false");
+}
+document.addEventListener("click",event=>{
+  const element=event.target.closest("button,a");
+  if(!element) return;
+  if(element.id==="menu") {
+    const open=document.querySelector(".sidebar").classList.toggle("open");
+    element.setAttribute("aria-expanded",String(open));
+  } else if(element.dataset.page) {
+    if(element.dataset.page==="recompensas"){unread=false;nav();}
+    location.hash=element.dataset.page;
+  } else if(element.dataset.period) {
+    period=Number(element.dataset.period);render();
+    main.querySelector('[data-period="'+period+'"]')?.focus();
+  } else if(element.dataset.week) {
+    weekly=element.dataset.week==="true";render();
+    main.querySelector('[data-week="'+weekly+'"]')?.focus();
+  } else if(element.dataset.history) {
+    showHistory=element.dataset.history;render();
+    main.querySelector('[data-history="'+showHistory+'"]')?.focus();
+  } else if(element.dataset.action) {
+    const command=element.dataset.action;
+    if(command==="food") foodForm();
+    else if(command==="exercise") exerciseForm();
+    else if(command==="finish") finishForm();
+    else if(command==="enroll") enrollment();
+    else if(command==="close") dialog.close();
+    else if(command==="discard") modal("Descartar sessão?",'<form data-form="discard"><p class="hint">Os exercícios desta sessão serão removidos.</p>'+submit("Descartar sessão")+"</form>");
+    else mutate(command,{},element);
+  } else if(element.matches(".nav-item")) {
+    closeMenu();
+  }
+});
+document.addEventListener("submit",event=>{
+  const form=event.target;
+  const kind=form.dataset.form;
+  if(!kind) return;
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(form));
+  if(kind==="food") data.estimated=data.estimated==="on";
+  mutate(kind,data,form);
+});
+document.addEventListener("keydown",event=>{if(event.key==="Escape" && !dialog.open)closeMenu();});
+window.addEventListener("hashchange",()=>{
+  if(location.hash==="#content") return;
+  page=pages[location.hash.slice(1)]?location.hash.slice(1):"inicio";
+  if(page==="recompensas") unread=false;
+  closeMenu(); render(); main.focus(); window.scrollTo(0,0);
+});
+document.querySelectorAll("[data-icon]").forEach(node=>node.innerHTML=icon(node.dataset.icon));
+render();
+load();
+setInterval(()=>{
+  if(dayKey(Date.now())!==today && !dialog.open && !main.contains(document.activeElement)) render();
+  else tick();
+},1000);
+
