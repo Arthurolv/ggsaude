@@ -2,5 +2,15 @@
   "name": "ggsaude",
   "private": true,
   "type": "module",
-  "scripts": {"build": "node build.mjs", "dev": "node dev.mjs", "check": "node --test test.mjs"}
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs",
+    "check": "node --test test.mjs auth.test.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
 }

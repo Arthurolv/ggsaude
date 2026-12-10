@@ -59,15 +59,24 @@ test("recuperação exclui XP de treino no mesmo dia",()=>{
 
 test("a API isola jogadores e resolve atualizações concorrentes",async()=>{
   const sql=new DatabaseSync(":memory:");
-  sql.exec(readFileSync(new URL("./drizzle/0000_players.sql",import.meta.url),"utf8"));
+  for(const migration of ["0000_players.sql","0001_accounts.sql"]) {
+    sql.exec(readFileSync(new URL("./drizzle/"+migration,import.meta.url),"utf8"));
+  }
+  for(const id of ["a","b"]) {
+    sql.prepare("INSERT INTO gg_accounts (id,email,password_salt,password_hash,recovery_hash,created_at) VALUES (?,?,?,?,?,?)")
+      .run(id,id+"@example.test","salt","placeholder","placeholder-"+id,now);
+  }
   const db={prepare(query){return {bind(...args){return {
     first:async()=>sql.prepare(query).get(...args),
     run:async()=>({meta:sql.prepare(query).run(...args)})
   };}};}};
   function call(id,body,origin="https://site.test") {
     const headers={"Content-Type":"application/json",Origin:origin};
-    if(id)headers["oai-authenticated-user-id"]=id;
-    return playerApi(new Request("https://site.test/api/player",{method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined}),db);
+    return playerApi(
+      new Request("https://site.test/api/player",{method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined}),
+      db,
+      id?{id,playerId:id,email:id+"@example.test"}:null
+    );
   }
   assert.equal((await call(null,action("enroll"))).status,401);
   assert.equal((await call("a",action("enroll"),"https://other.test")).status,403);
@@ -82,4 +91,3 @@ test("a API isola jogadores e resolve atualizações concorrentes",async()=>{
   assert.equal(a.xp,90);
   assert.equal(b.food.length,0);
 });
-

@@ -1,4 +1,5 @@
-import {readFile,writeFile,mkdir,cp} from "node:fs/promises";
+import {build} from "esbuild";
+import {readFile,mkdir,cp} from "node:fs/promises";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 
@@ -21,9 +22,17 @@ if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]){
   for (const path of ["dist/server","dist/.openai","dist/drizzle"]) await mkdir(join(root,path),{recursive:true});
   await cp(join(root,".openai/hosting.json"),join(root,"dist/.openai/hosting.json"));
   await cp(join(root,"drizzle"),join(root,"dist/drizzle"),{recursive:true});
-  const shared=await readFile(join(root,"web/game.js"),"utf8");
-  const worker=(await readFile(join(root,"worker.js"),"utf8")).replace(/^(\uFEFF)?import[^\n]+\n/,"");
-  const output=shared+"\n"+worker+"\nexport default handler("+JSON.stringify(await readAssets())+");\n";
-  await writeFile(join(root,"dist/server/index.js"),output);
+  const assets=JSON.stringify(await readAssets());
+  await build({
+    stdin:{
+      contents:'import {handler} from "./worker.js"; export default handler('+assets+');',
+      resolveDir:root
+    },
+    outfile:join(root,"dist/server/index.js"),
+    bundle:true,
+    format:"esm",
+    platform:"browser",
+    target:"es2022",
+    legalComments:"inline"
+  });
 }
-

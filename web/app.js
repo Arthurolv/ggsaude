@@ -48,7 +48,7 @@ const heading=(title,subtitle,actions="",eyebrow="")=>`<div class="page-head"><d
 const panelTitle=(title,key,sub="")=>`<div><h2 class="panel-title">${icon(key)}${title}</h2>${sub?`<p class="panel-sub">${sub}</p>`:""}</div>`;
 const clock=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,"0")).join(":");
 const avatar=(value)=>value==="retrato"?'<img src="/avatar.webp" alt="">':esc(value);
-let demo=true, ready=false, auth=false, backendError=false, busy=false, period=7, weekly=false, showHistory="all", unread=false, toastTimer;
+let demo=true, ready=false, account=null, legacyReady=false, busy=false, period=7, weekly=false, showHistory="all", unread=false, toastTimer;
 let today=dayKey(Date.now()), state=demoPlayer(Date.now());
 let page=pages[location.hash.slice(1)]?location.hash.slice(1):"inicio";
 
@@ -96,7 +96,7 @@ function dashboard() {
   const target=state.profile.target, daily=missionList(state,today);
   const earned=Object.keys(state.unlocked).length;
   return heading("Painel de comando",`Olá, ${esc(state.profile.name)}! Sua evolução começa com o que você faz hoje.`,
-    btn("Registrar refeição","plus","food")+go(state.session?"Retomar treino":"Iniciar treino","play","treinos","primary"),demo?"VISÃO GERAL · DEMONSTRAÇÃO":"VISÃO GERAL")+
+    demo ? accountButtons() : btn("Registrar refeição","plus","food")+go(state.session?"Retomar treino":"Iniciar treino","play","treinos","primary"),demo?"VISÃO GERAL · DEMONSTRAÇÃO":"VISÃO GERAL")+
     `<section class="hero" aria-label="Progresso do personagem"><div class="hero-body"><div class="eyebrow">${icon("bolt")}Progresso do personagem</div><div class="hero-level"><span class="level-gem" aria-hidden="true">${player.level}</span><div><h2>Nível ${player.level}</h2><p class="hero-class">${player.rank} · ${esc(state.profile.title)}</p></div></div>
     <div class="spread xp-count"><strong>Experiência</strong><span><strong class="green">${nf(player.xp)}</strong> / ${nf(player.goal)} XP</span></div>${progress(player.xp,player.goal,"Experiência do nível")}
     <p class="xp-next">${nf(player.goal-player.xp)} XP para o nível ${player.level+1}</p></div></section>
@@ -107,7 +107,7 @@ function dashboard() {
       ${stat("Conquistas","trophy","purple",earned,"/ "+badges.length,"Medalhas desbloqueadas")}
     </section><div class="layout">${chart()}
     <section class="panel"><div class="spread">${panelTitle("Missões diárias","target","Refeições, movimento e recuperação")}${go("Ver todas","","missoes","plain")}</div><div class="mission-list">${daily.map(missionRow).join("")}</div></section></div>
-    <section class="panel below"><div class="spread">${panelTitle("Conquistas","trophy")}${go("Ver coleção","","conquistas","plain")}</div><div class="badge-strip">${badges.slice(0,4).map(badgeCard).join("")}</div></section>${demo?`<p class="demo">Os dados de Rafa são fictícios. ${btn("Começar meu diário","","enroll")}</p>`:""}`;
+    <section class="panel below"><div class="spread">${panelTitle("Conquistas","trophy")}${go("Ver coleção","","conquistas","plain")}</div><div class="badge-strip">${badges.slice(0,4).map(badgeCard).join("")}</div></section>${demo?`<p class="demo">Os dados de Rafa são fictícios. ${btn("Começar meu diário","","signup")}</p>`:""}`;
 }
 function foodPage() {
   const stats=dayStats(today), diary=state.food.filter(item=>showHistory==="all"||item.day===today);
@@ -158,6 +158,22 @@ function rewardsPage() {
 const input=(label,name,attributes="")=>`<label class="field">${label}<input name="${name}" ${attributes}></label>`;
 const select=(label,name,options,current="")=>`<label class="field">${label}<select name="${name}">${options.map(([value,text])=>`<option value="${esc(value)}" ${value===current?"selected":""}>${esc(text)}</option>`).join("")}</select></label>`;
 const submit=label=>`<div class="form-actions"><button class="btn primary" type="submit">${label}</button></div>`;
+function accountButtons() {
+  return btn("Entrar","user","login")+btn("Criar conta","","signup","primary");
+}
+function onboarding() {
+  const importOption=legacyReady
+    ? btn("Vincular diário do ChatGPT","","link")
+    : '<a class="btn" href="/signin-with-chatgpt?return_to=/%23perfil" target="_top">Conectar diário anterior</a>';
+  return heading("Seu personagem","Crie seu personagem ou vincule um diário já existente.")+`
+    <section class="panel profile-form">${panelTitle("Criar personagem","user")}
+      <form data-form="enroll" class="below">${input("Nome do jogador","name",'required maxlength="40" autocomplete="nickname"')}${submit("Começar meu diário")}</form>
+    </section>
+    <section class="panel below profile-form">${panelTitle("Já tinha um diário?","shield")}
+      <p class="hint">Se você usava a GGsaude com o ChatGPT, confirme o acesso à conta anterior para continuar do mesmo ponto.</p>
+      <div class="actions">${importOption}${btn("Sair da conta","","logout","plain")}</div>
+    </section>`;
+}
 function profilePage() {
   const p=state.profile;
   return heading("Meu perfil","Escolha sua aparência, seu título e sua meta alimentar.")+`<section class="panel profile-form">${panelTitle("Personagem","user")}
@@ -168,8 +184,8 @@ function profilePage() {
     ${select("Avatar","avatar",state.avatars.map(x=>[x,x==="retrato"?"Retrato original":x]),p.avatar)}
     ${select("Título","title",state.titles.map(x=>[x,x]),p.title)}
     ${select("Moldura","frame",["Padrão",...(state.unlocked["iron-week"]?["Aura de ferro"]:[])].map(x=>[x,x]),p.frame??"Padrão")}</div>${submit("Salvar perfil")}</form>
-    </section><section class="panel below profile-form">${panelTitle("Conta","settings")}<p class="hint">${demo?"A demonstração usa dados fictícios. Crie o perfil para guardar seus registros na conta.":"Seu diário está vinculado à sua conta do ChatGPT."} O acesso e a recuperação da conta são gerenciados pelo login do ChatGPT.</p>
-    <div class="actions">${demo?btn("Começar meu diário","","enroll","primary"):'<a class="btn" href="/signout-with-chatgpt?return_to=/" target="_top">Sair da conta</a>'}</div></section>`;
+    </section><section class="panel below profile-form">${panelTitle("Conta","settings")}<p class="hint">${demo?"Crie uma conta para salvar seu próprio diário.":esc(account.email)}</p>
+    <div class="actions">${demo?accountButtons():btn("Sair da conta","","logout")}</div></section>`;
 }
 
 
@@ -177,7 +193,7 @@ const views={inicio:dashboard,alimentacao:foodPage,treinos:workoutPage,missoes:m
 function render() {
   today=dayKey(Date.now());
   nav();
-  main.innerHTML=views[page]();
+  main.innerHTML=account && demo ? onboarding() : views[page]();
   tick();
 }
 function tick() {
@@ -197,6 +213,7 @@ function notice(message, level=false) {
 function modal(title,body) {
   dialog.innerHTML=`<div class="spread dialog-head"><h2 class="panel-title" id="dialog-title">${title}</h2><button type="button" aria-label="Fechar" class="icon-button" data-action="close">${icon("close")}</button></div>${body}`;
   if(!dialog.open) dialog.showModal();
+  dialog.querySelector("form input, .recovery-code input")?.focus();
 }
 function foodForm() {
   modal("Registrar refeição",`<form data-form="food"><p class="hint">Use o rótulo ou sua referência. Informe os valores para a quantidade que você consumiu.</p><div class="field-grid">
@@ -229,24 +246,93 @@ function finishForm() {
     ${select("Tipo da sessão","intensity",[["","Sem estimativa"],["strength","Musculação"],["circuit","Circuito com peso corporal"]])}
     </div><p class="hint">Referência <a href="https://pacompendium.com/conditioning-exercise/" target="_blank" rel="noopener noreferrer">Compêndio de Atividades Físicas</a></p>${submit("Salvar treino")}</form>`);
 }
-function enrollment() {
-  if(!ready) {notice("Aguarde a verificação da conta.");return;}
-  if(backendError) {notice("Não foi possível verificar a conta. Atualize a página para tentar novamente.");return;}
-  if(!auth) {
-    modal("Entrar na GGsaude",'<p class="hint">Entre ou crie uma conta no ChatGPT para guardar seu diário particular.</p><div class="form-actions"><a class="btn primary" href="/signin-with-chatgpt?return_to=/%23perfil" target="_top">Continuar com ChatGPT</a></div>');
-    return;
+const emailField = () => input("E-mail","email",'type="email" required maxlength="254" autocomplete="username"');
+function accountModal(kind) {
+  if(kind==="login") {
+    modal("Entrar na GGsaude",`<form class="account-form" data-account-form="login">
+      ${emailField()}${input("Senha","password",'type="password" required maxlength="256" autocomplete="current-password"')}
+      ${submit("Entrar")}</form><div class="actions below">${btn("Criar conta","","signup","plain")}${btn("Usar código de recuperação","","recover","plain")}</div>`);
+  } else if(kind==="signup") {
+    modal("Criar conta",`<form class="account-form" data-account-form="signup">
+      ${emailField()}${input("Senha","password",'type="password" required minlength="15" maxlength="256" autocomplete="new-password" aria-describedby="password-hint"')}
+      <p class="hint" id="password-hint">Use uma senha de pelo menos 15 caracteres. Ao criar a conta, você receberá um código para recuperar seu acesso.</p>
+      ${submit("Criar conta")}</form><div class="actions below">${btn("Já tenho uma conta","","login","plain")}</div>`);
+  } else {
+    modal("Recuperar acesso",`<form class="account-form" data-account-form="recover">
+      ${emailField()}${input("Código de recuperação","recoveryCode",'required maxlength="100" autocomplete="off" spellcheck="false"')}
+      ${input("Nova senha","password",'type="password" required minlength="15" maxlength="256" autocomplete="new-password" aria-describedby="new-password-hint"')}
+      <p class="hint" id="new-password-hint">Use o código que você guardou e escolha uma senha de pelo menos 15 caracteres.</p>${submit("Redefinir senha")}</form>
+      <div class="actions below">${btn("Voltar ao login","","login","plain")}</div>`);
   }
-  modal("Criar personagem",`<form data-form="enroll"><p class="hint">Seu diário começa no nível 1 com seu próprio histórico.</p>${input("Nome do jogador","name",'required maxlength="40"')}${submit("Criar personagem")}</form>`);
 }
-async function load() {
+function showRecoveryCode(code, next) {
+  modal("Guarde seu código de recuperação",`<p class="hint">Copie este código e guarde-o em um local seguro. Ele aparece uma única vez e permite recuperar o acesso se você esquecer a senha.</p>
+    <label class="field recovery-code">Código de recuperação<input type="text" readonly spellcheck="false" autocomplete="off" value="${esc(code)}"></label>
+    <div class="actions below">${btn(next==="login"?"Ir para o login":"Continuar","",next,"primary")}</div>`);
+}
+async function load({quiet=true}={}) {
   try {
     const result=await fetch("/api/player",{cache:"no-store"});
-    if(!result.ok) throw new Error("Falha ao carregar");
+    if(!result.ok) throw new Error("Não foi possível carregar seu diário.");
     const data=await result.json();
-    auth=data.auth;
-    if(data.player) {state=data.player; demo=false; render();}
-  } catch {backendError=true;}
-  finally {ready=true;}
+    const wasSignedIn=account!==null;
+    account=data.auth?{email:data.email}:null;
+    legacyReady=data.legacyReady===true;
+    if(data.player) {
+      state=data.player;
+      demo=false;
+    } else if(wasSignedIn || account) {
+      state=demoPlayer(Date.now());
+      demo=true;
+    }
+    render();
+  } catch(error) {
+    if(!quiet) throw error;
+  } finally {
+    ready=true;
+  }
+}
+async function accountAction(kind, data, source) {
+  if(busy) return;
+  const trigger=source?.querySelector?.('button[type="submit"]')??source;
+  const status=dialog.open ? (dialog.querySelector("[data-auth-error]") ?? document.createElement("p")) : null;
+  if(status && !status.isConnected) {
+    status.dataset.authError="";
+    status.className="hint account-error";
+    status.setAttribute("role","alert");
+    dialog.querySelector("form")?.append(status);
+  }
+  if(status) status.textContent="";
+  busy=true;
+  if(trigger) trigger.disabled=true;
+  try {
+    const result=await fetch("/api/account/"+kind,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    const response=await result.json();
+    if(!result.ok) throw new Error(response.error||"Não foi possível acessar a conta.");
+    await load({quiet:false});
+    if(response.recoveryCode) {
+      showRecoveryCode(response.recoveryCode,kind==="recover"?"login":"close");
+    } else if(dialog.open) {
+      dialog.close();
+    }
+    if(kind==="logout") {
+      unread=false;
+      location.hash="#inicio";
+      notice("Você saiu da sua conta.");
+    } else if(kind==="link") {
+      location.hash="#inicio";
+      notice("Seu diário anterior foi vinculado.");
+    } else if(kind==="login") {
+      location.hash="#inicio";
+      notice("Você entrou na GGsaude.");
+    }
+  } catch(error) {
+    if(status?.isConnected) status.textContent=error.message;
+    else notice(error.message);
+  } finally {
+    busy=false;
+    if(trigger) trigger.disabled=false;
+  }
 }
 async function mutate(kind, payload={}, source) {
   if(busy) return;
@@ -306,7 +392,8 @@ document.addEventListener("click",event=>{
     if(command==="food") foodForm();
     else if(command==="exercise") exerciseForm();
     else if(command==="finish") finishForm();
-    else if(command==="enroll") enrollment();
+    else if(["login","signup","recover"].includes(command)) accountModal(command);
+    else if(command==="link" || command==="logout") accountAction(command,{},element);
     else if(command==="close") dialog.close();
     else if(command==="discard") modal("Descartar sessão?",'<form data-form="discard"><p class="hint">Os exercícios desta sessão serão removidos.</p>'+submit("Descartar sessão")+"</form>");
     else mutate(command,{},element);
@@ -317,9 +404,14 @@ document.addEventListener("click",event=>{
 document.addEventListener("submit",event=>{
   const form=event.target;
   const kind=form.dataset.form;
-  if(!kind) return;
+  const accountKind=form.dataset.accountForm;
+  if(!kind && !accountKind) return;
   event.preventDefault();
   const data=Object.fromEntries(new FormData(form));
+  if(accountKind) {
+    accountAction(accountKind,data,form);
+    return;
+  }
   if(kind==="food") data.estimated=data.estimated==="on";
   mutate(kind,data,form);
 });

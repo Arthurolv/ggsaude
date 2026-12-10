@@ -1,12 +1,18 @@
 # GGsaude
 
-Diário de alimentação e treino com progressão de RPG. A aplicação publicada usa a identidade do ChatGPT e o banco D1 do Sites.
+Diário de alimentação e treino com progressão de RPG. O site usa o banco D1 e tem cadastro e login por e-mail e senha.
 
 ## Desenvolvimento local
 
-Requer Node.js 24 ou posterior. Execute `npm run dev` nesta pasta e abra `http://127.0.0.1:4173/`. O servidor local cria uma identidade de desenvolvimento e usa SQLite em memória. Defina `GGSAUDE_DEV_DB` como o caminho de um arquivo SQLite local para preservar dados entre reinícios.
+Use Node.js 24 ou posterior. Nesta pasta, execute `npm ci` e `npm run dev`. Abra `http://127.0.0.1:4173/`. A versão local usa SQLite em memória. Defina `GGSAUDE_DEV_DB` como o caminho de um arquivo SQLite local para preservar dados entre reinícios.
 
-`npm run check` verifica regras de XP, sessões e isolamento de contas. `npm run build` gera o Worker em `dist/server/index.js`. O esquema do banco está em `drizzle/`.
+`npm run check` verifica o diário e a autenticação. `npm run build` gera o Worker em `dist/server/index.js`. As migrações estão em `drizzle/`.
+
+## Contas
+
+O e-mail funciona como identificador da conta. No cadastro, guarde o código de recuperação exibido pela GGsaude. Para redefinir a senha, use o e-mail e esse código. A redefinição encerra as sessões anteriores e emite um novo código.
+
+Quem já usava a versão com login do ChatGPT pode vincular o diário anterior na tela de criação do personagem. A vinculação exige entrar na conta anterior e deve ser feita antes de criar um personagem na conta nova.
 
 ## Regras do diário
 
