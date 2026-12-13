@@ -340,6 +340,13 @@ test("programa preserva dias avulsos, alternativas reversíveis e mede grupos co
   assert.equal(player.workouts[0].routineComplete,true);
   assert.deepEqual(player.workouts[0].routineGroups,source.groups);
   assert.equal(groupQuest().value,source.groups.length);
+
+  const boosted={...programConfig,days:[1,2,3,4,5,6,7]};
+  const scheduled=applyAction(newPlayer(),action("program-save",{config:boosted,syncSchedule:true}),monday);
+  const activeDays=trainingStatus(scheduled,dayKey(monday)).days;
+  assert.equal(Object.keys(scheduled.routines).length,7);
+  assert.ok(activeDays.length>0&&activeDays.length<7);
+  assert.ok(activeDays.every(day=>scheduled.routines[day].groups.length>0));
 });
 
 test("recordes e modalidade nova avançam a missão uma vez por período",()=>{
