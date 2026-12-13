@@ -3,6 +3,8 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
 import {accountApi,getAccount} from "./auth.js";
+import {gatewayClient,gatewayHeaders} from "./edge-auth.js";
+import {handler} from "./worker.js";
 
 const origin="https://ggsaude.test";
 const password="Senha específica de teste 123";
@@ -110,4 +112,59 @@ test("limita tentativas de login e rejeita uma sessão expirada",async()=>{
     assert.equal((await post(db,"login",{email,password:"incorreta"})).status,401);
   }
   assert.equal((await post(db,"login",{email,password})).status,429);
+});
+
+const gatewaySecret="verificador-de-teste-local-com-mais-de-32-caracteres";
+const gatewayRoute=origin+"/api/account/signup?source=publicacao";
+
+test("a identidade do gateway exige assinatura, prazo, método e caminho válidos",async()=>{
+  const now=Date.parse("2026-12-13T17:00:00Z");
+  const request=new Request(gatewayRoute,{method:"POST"});
+  const address="2001:db8::45";
+  const headers=await gatewayHeaders(gatewaySecret,request,address,now);
+  const signed=new Request(request,{headers});
+  const client=headers.get("X-GGsaude-Client");
+  assert.match(client,/^[a-f0-9]{64}$/);
+  assert.equal([...headers.values()].some(value=>value.includes(address)),false);
+  assert.equal(await gatewayClient(signed,gatewaySecret,now+60000),client);
+  assert.equal(await gatewayClient(signed,gatewaySecret,now+61000),null);
+  assert.equal(await gatewayClient(signed,gatewaySecret,now-61000),null);
+  assert.equal(await gatewayClient(signed,"outra-chave-local-com-mais-de-32-caracteres",now),null);
+  assert.equal(await gatewayClient(new Request(gatewayRoute,{headers}),gatewaySecret,now),null);
+  const differentRoute=new Request(origin+"/api/account/login?source=publicacao",{method:"POST",headers});
+  assert.equal(await gatewayClient(differentRoute,gatewaySecret,now),null);
+  const differentQuery=new Request(origin+"/api/account/signup?source=outra",{method:"POST",headers});
+  assert.equal(await gatewayClient(differentQuery,gatewaySecret,now),null);
+  const altered=new Headers(headers);
+  altered.set("X-GGsaude-Client","f".repeat(64));
+  assert.equal(await gatewayClient(new Request(request,{headers:altered}),gatewaySecret,now),null);
+});
+
+test("a API separa os limites de clientes do gateway e mantém a origem validada",async()=>{
+  const {db,sqlite}=createDB();
+  const upstream=handler({});
+  const url=origin+"/api/account/signup";
+  const envelope=new Request(url,{method:"POST"});
+  const clientA=await gatewayHeaders(gatewaySecret,envelope,"192.0.2.1");
+  const clientB=await gatewayHeaders(gatewaySecret,envelope,"192.0.2.2");
+
+  async function signup(email,proof,requestOrigin=origin) {
+    const headers=new Headers(proof);
+    headers.set("Origin",requestOrigin);
+    headers.set("Content-Type","application/json");
+    headers.set("CF-Connecting-IP","2a06:98c0:3600::103");
+    const request=new Request(url,{method:"POST",headers,body:JSON.stringify({email,password})});
+    return upstream.fetch(request,{DB:db,GGSAUDE_GATEWAY_SECRET:gatewaySecret});
+  }
+
+  assert.equal((await signup("origem-errada@example.test",clientA,"https://exterior.test")).status,403);
+  assert.equal((await signup("cliente-a@example.test",clientA)).status,201);
+  assert.equal((await signup("cliente-b@example.test",clientB)).status,201);
+
+  const forged=new Headers(clientA);
+  forged.set("X-GGsaude-Client",clientB.get("X-GGsaude-Client"));
+  assert.equal((await signup("direto@example.test",forged)).status,201);
+  assert.equal((await signup("direto-2@example.test",new Headers())).status,201);
+  const attempts=sqlite.prepare("SELECT attempts FROM gg_auth_limits WHERE bucket LIKE 'signup:ip:%' ORDER BY attempts").all();
+  assert.deepEqual(attempts.map(row=>row.attempts),[1,1,2]);
 });

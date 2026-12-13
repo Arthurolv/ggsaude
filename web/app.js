@@ -682,6 +682,7 @@ function onboarding() {
   const importOption=legacyReady
     ? btn("Vincular diário do ChatGPT","","link")
     : '<a class="btn" href="/signin-with-chatgpt?return_to=/%23perfil" target="_top">Conectar diário anterior</a>';
+  const standalone=document.documentElement.hasAttribute("data-standalone");
   return heading("Criar personagem","Escolha a aparência inicial. Você pode mudá-la no inventário.")+`
     <div class="creator-layout">
       <section class="avatar-console panel" aria-label="Prévia do personagem">${avatarStage(true)}</section>
@@ -694,10 +695,10 @@ function onboarding() {
         </form>
       </section>
     </div>
-    <section class="panel below profile-form">${panelTitle("Já tinha um diário?")}
+    ${standalone?`<section class="panel below profile-form">${panelTitle("Conta")}<div class="actions">${btn("Sair da conta","","logout","plain")}</div></section>`:`<section class="panel below profile-form">${panelTitle("Já tinha um diário?")}
       <p class="hint">Se você usava a GGsaude com o ChatGPT, confirme o acesso à conta anterior para continuar do mesmo ponto.</p>
       <div class="actions">${importOption}${btn("Sair da conta","","logout","plain")}</div>
-    </section>`;
+    </section>`}`;
 }
 function profilePage() {
   const p=state.profile;

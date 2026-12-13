@@ -1,4 +1,5 @@
 import {argon2id} from "@noble/hashes/argon2.js";
+import {gatewayClient} from "./edge-auth.js";
 
 const encoder=new TextEncoder();
 const hashParameters={m:19*1024,t:2,p:1,dkLen:32};
@@ -96,11 +97,13 @@ async function rateBucket(db,key,windowStart,limit) {
   return Boolean(attempt);
 }
 
-async function allowAttempt(request,db,type,email) {
+async function allowAttempt(request,db,type,email,gatewaySecret) {
   const now=Date.now(),windowStart=Math.floor(now/limitWindow)*limitWindow;
-  const ip=request.headers.get("cf-connecting-ip")||"shared";
+  const proxiedClient=await gatewayClient(request,gatewaySecret,now);
+  const directAddress=request.headers.get("cf-connecting-ip")||"shared";
+  const identity=proxiedClient?"gateway:"+proxiedClient:directAddress;
   const [ipLimit,emailLimit]=limits[type];
-  const ipKey=type+":ip:"+await digest(ip);
+  const ipKey=type+":ip:"+await digest(identity);
   if(!await rateBucket(db,ipKey,windowStart,ipLimit))return false;
   const emailKey=type+":email:"+await digest(email);
   const allowed=await rateBucket(db,emailKey,windowStart,emailLimit);
@@ -147,7 +150,7 @@ async function linkDiary(request,db) {
   return reply({ok:true});
 }
 
-export async function accountApi(request,db) {
+export async function accountApi(request,db,{gatewaySecret}={}) {
   const url=new URL(request.url);
   const type=url.pathname.split("/").at(-1);
   if(!Object.hasOwn(limits,type)&&type!=="logout"&&type!=="link")return error("Ação indisponível.",404);
@@ -170,7 +173,7 @@ export async function accountApi(request,db) {
     const message=type==="login"?unrecognized:"Informe um e-mail válido e uma senha com pelo menos 15 caracteres.";
     return error(message,type==="login"?401:400);
   }
-  if(!await allowAttempt(request,db,type,email))return error("Muitas tentativas. Tente novamente em alguns minutos.",429);
+  if(!await allowAttempt(request,db,type,email,gatewaySecret))return error("Muitas tentativas. Tente novamente em alguns minutos.",429);
 
   if(type==="signup") {
     const id="gg:"+crypto.randomUUID();

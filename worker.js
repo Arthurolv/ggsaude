@@ -101,7 +101,7 @@ export function handler(assets) {
       if(path==="/api/player" || path.startsWith("/api/account/")){
         try {
           if(path==="/api/player")return await playerApi(request,env.DB,await getAccount(request,env.DB));
-          return await accountApi(request,env.DB);
+          return await accountApi(request,env.DB,{gatewaySecret:env.GGSAUDE_GATEWAY_SECRET});
         } catch(error) {
           console.error("GGsaude request failed",path,typeof error?.name==="string"?error.name:"Error");
           return json({error:"O serviço está temporariamente indisponível. Tente novamente em instantes."},503);
