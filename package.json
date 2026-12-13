@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node dev.mjs",
-    "check": "node --test test.mjs auth.test.mjs"
+    "check": "node --test test.mjs auth.test.mjs program.test.mjs"
   },
   "dependencies": {
     "@noble/hashes": "2.5.0"

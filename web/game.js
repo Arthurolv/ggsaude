@@ -1,4 +1,8 @@
 import {characterOf,cosmeticById,defaultAppearance,defaultEquipment,slots,validateAppearance} from "./wardrobe.js";
+import {generateProgram} from "./program.js";
+import {challengeLengths,dayKey,flameStyles,modalities,questList,shift,startWeek,trainingStatus} from "./progression.js";
+
+export {dayKey,shift,startWeek};
 
 export const meals = ["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"];
 export const avatars = ["retrato", "⚡", "🌿", "🏹", "🐉"];
@@ -8,16 +12,6 @@ export function levelInfo(xp) {
   let level = 1;
   while (xp >= goalByLevel(level)) xp -= goalByLevel(level++);
   return { level, xp, goal: goalByLevel(level), rank: level >= 15 ? "Titã" : level >= 8 ? "Guerreiro" : level >= 3 ? "Explorador" : "Recruta" };
-}
-export const dayKey = now => new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
-export function shift(key, amount) {
-  const date = new Date(key + "T12:00:00Z");
-  date.setUTCDate(date.getUTCDate() + amount);
-  return date.toISOString().slice(0,10);
-}
-export function startWeek(day) {
-  const weekday = new Date(day + "T12:00:00Z").getUTCDay();
-  return shift(day, -(weekday + 6) % 7);
 }
 export const uniqueDays = records => new Set(records.map(record => record.day));
 export function streak(state, day) {
@@ -45,12 +39,25 @@ export function missionList(state, today, week = false) {
   ];
   return options.map(([id,name,description,value,total,xp,icon,tone,title])=>({key:id+"@"+start,name,description,value:Math.min(value,total),total,xp,icon,tone,title}));
 }
+const streakMilestones=[
+  {id:"streak-warm",threshold:3,name:"Primeiras Chamas",condition:"Conclua 3 dias previstos em sequência.",rarity:"Comum",icon:"flame",tone:"orange",xp:45},
+  {id:"streak-blazing",threshold:7,name:"Forja Acesa",condition:"Conclua 7 dias previstos em sequência.",rarity:"Rara",icon:"flame",tone:"orange",xp:100,title:"Guardião da Forja"},
+  {id:"streak-legendary",threshold:15,name:"Força Lendária",condition:"Conclua 15 dias previstos em sequência.",rarity:"Épica",icon:"flame",tone:"purple",xp:200,title:"Força Lendária"},
+  {id:"streak-immortal",threshold:30,name:"Chama Imortal",condition:"Conclua 30 dias previstos em sequência.",rarity:"Lendária",icon:"flame",tone:"orange",xp:400,title:"Chama Imortal"}
+];
+const activityActions=new Set(["food","rest","finish","hydrate"]);
+const questsEarned=state=>state.history.filter(event=>event.key.startsWith("quest/")).length;
+
 export const badges = [
   {id:"first-food",name:"Primeiro Passo",condition:"Registre o primeiro alimento.",rarity:"Comum",icon:"foot",tone:"green",test:s=>s.food.length>0},
   {id:"first-workout",name:"Primeiro Treino",condition:"Conclua a primeira sessão com 5 min ativos.",rarity:"Comum",icon:"dumbbell",tone:"blue",test:s=>s.workouts.some(x=>x.active>=300)},
   {id:"iron-week",name:"Semana de Ferro",condition:"Registre refeições, treinos ou descanso por 7 dias seguidos.",rarity:"Rara",icon:"shield",tone:"blue",test:(s,t)=>streak(s,t)>=7,avatar:"🏹"},
   {id:"consistency",name:"Mestre da Consistência",condition:"Mantenha 30 dias ativos no seu diário, incluindo recuperação.",rarity:"Épica",icon:"gem",tone:"purple",test:s=>uniqueDays([...s.food,...s.rest,...s.workouts]).size>=30,title:titles[3]},
   {id:"centenary",name:"Centenário de Treinos",condition:"Complete 100 dias com sessões de pelo menos 5 min ativos.",rarity:"Lendária",icon:"trophy",tone:"orange",test:s=>uniqueDays(s.workouts.filter(x=>x.active>=300)).size>=100,avatar:"🐉"},
+  ...streakMilestones.map(milestone=>({...milestone,test:(state,day,training=trainingStatus(state,day))=>training.best>=milestone.threshold})),
+  {id:"quests-5",name:"Diário de Aventuras",condition:"Conclua 5 missões novas.",rarity:"Rara",icon:"target",tone:"blue",test:s=>questsEarned(s)>=5},
+  {id:"quests-20",name:"Mestre das Missões",condition:"Conclua 20 missões novas.",rarity:"Épica",icon:"target",tone:"purple",test:s=>questsEarned(s)>=20,title:"Mestre das Missões"},
+  {id:"personal-record",name:"Além da Marca",condition:"Supere um recorde em uma missão de evolução.",rarity:"Rara",icon:"chart",tone:"blue",test:s=>s.history.some(event=>event.key.startsWith("quest/personal-record@"))},
 ];
 export function newPlayer(name = "Jogador", appearance = defaultAppearance) {
   const character={appearance:validateAppearance(appearance),equipment:{...defaultEquipment}};
@@ -88,6 +95,53 @@ function routinePlan(action) {
   });
   return {title,exercises};
 }
+function scheduleDays(days) {
+  if(!Array.isArray(days)||days.length<1||days.length>7||new Set(days).size!==days.length) {
+    fail("Escolha pelo menos um dia válido, sem repetir datas.");
+  }
+  return days.map(routineDay).sort((a,b)=>a-b);
+}
+function saveSchedule(state,dates,today,now) {
+  const days=scheduleDays(dates);
+  const versions=state.schedule??=[];
+  if(!versions.length)state.scheduleStartedAt=now;
+  const effective=versions.length?shift(today,1):today;
+  const pending=versions.at(-1)?.from>today;
+  const current=versions.at(pending?-2:-1)?.days;
+  if(pending)versions.pop();
+  if(String(current)!==String(days))versions.push({from:effective,days});
+}
+function programPreferences(config) {
+  if(!config||typeof config!=="object"||Array.isArray(config))fail("Preencha as informações para gerar a ficha.");
+  const {goal,level,equipment,minutes,days,groups=[],limits=[],prefer="",avoid=""}=config;
+  const validateOptions=options=>Array.isArray(options)&&options.length<=20&&options.every(entry=>typeof entry==="string"&&entry.length<=40);
+  if(!validateOptions(groups)||!validateOptions(limits)||typeof prefer!=="string"||typeof avoid!=="string"||prefer.length>160||avoid.length>160){
+    fail("Confira as preferências e os movimentos a excluir.");
+  }
+  return {goal,level,equipment,minutes,days:scheduleDays(days),groups:[...new Set(groups)],limits:[...new Set(limits)],prefer:prefer.trim(),avoid:avoid.trim()};
+}
+function plannedExercise(exercise) {
+  const repLabel=String(exercise.reps);
+  const count=Number(repLabel.match(/\d+/)?.[0]);
+  const minutes=/\bmin(?:uto)?s?\b/i.test(repLabel);
+  const timed=minutes||/\b(?:s|seg(?:undo)?s?)\b/i.test(repLabel);
+  return {...exercise,repLabel,reps:timed?null:count,...(timed?{seconds:count*exercise.sets*(minutes?60:1)}:{})};
+}
+function updateRoutine(previous,plan) {
+  if(!previous)return plan;
+  const remaining=[...previous.exercises];
+  const unchanged=remaining.length===plan.exercises.length&&remaining.every((entry,index)=>entry.name===plan.exercises[index].name);
+  const exercises=plan.exercises.map(entry=>{
+    const index=remaining.findIndex(before=>before.name===entry.name);
+    if(index<0)return entry;
+    const [before]=remaining.splice(index,1);
+    const sameVolume=entry.sets===before.sets&&entry.reps===before.reps;
+    const sameTimed=before.seconds&&entry.sets===null&&entry.reps===null;
+    const {repLabel,seconds,...metadata}=before;
+    return sameVolume||sameTimed?before:{...metadata,...entry};
+  });
+  return unchanged?{...previous,...plan,exercises}:{...plan,exercises};
+}
 function award(state,key,xp,label,now) {
   if (state.history.some(item=>item.key===key)) return false;
   state.xp+=xp;
@@ -118,11 +172,66 @@ export function applyAction(previous, action, now = Date.now()) {
       if(state.workouts.some(entry=>entry.day===day) || state.session) fail("Registre a recuperação em um dia sem treino.");
       state.rest.unshift({day,at:now});
       break;
+    case "hydrate":
+      if(state.hydration?.includes(day))return previous;
+      (state.hydration??=[]).push(day);
+      break;
+    case "schedule":
+      saveSchedule(state,action.days,day,now);
+      state.requests.push(action.id);
+      return state;
+    case "flame-style": {
+      const style=flameStyles.find(item=>item.id===action.style);
+      if(!style || trainingStatus(state,day).best<style.threshold)fail("Esse visual do halter ainda está bloqueado.");
+      state.flameStyle=style.id;
+      state.requests.push(action.id);
+      return state;
+    }
+    case "challenge-enroll": {
+      const {duration}=action;
+      if(!challengeLengths.includes(duration))fail("Escolha um desafio de 7, 14 ou 30 dias.");
+      const challenges=state.challenges??=[];
+      const last=challenges.at(-1);
+      if(last && day<=shift(last.from,last.duration-1))fail("Já existe um desafio em andamento.");
+      challenges.push({from:day,duration,startedAt:now,hydratedAtStart:Boolean(state.hydration?.includes(day))});
+      state.requests.push(action.id);
+      return state;
+    }
+    case "program-save": {
+      const preferences=programPreferences(action.config);
+      const generated=generateProgram(preferences);
+      state.routines??={};
+      if(action.replace!==true&&generated.days.some(({day})=>state.routines[day])) {
+        fail("Já existe uma ficha nesses dias. Confirme a substituição.");
+      }
+      for(const {day,title,goal,groups,minutes,exercises} of generated.days){
+        state.routines[day]={title,goal,groups,minutes,split:generated.split,exercises:exercises.map(plannedExercise)};
+      }
+      state.trainingPreferences=preferences;
+      if(action.syncSchedule===true) {
+        const trainingDays=generated.days.filter(session=>session.groups.length>0).map(session=>session.day);
+        if(trainingDays.length)saveSchedule(state,trainingDays,day,now);
+      }
+      state.requests.push(action.id);
+      return state;
+    }
+    case "program-alternative": {
+      const weekday=routineDay(action.day);
+      const exercise=Number.isInteger(action.index)&&state.routines?.[weekday]?.exercises[action.index];
+      const replacement=exercise?.alternatives?.find(item=>item.name===action.name);
+      if(!replacement)fail("Escolha uma alternativa disponível para esse exercício.");
+      const original={name:exercise.name,cue:exercise.cue};
+      exercise.name=replacement.name;
+      exercise.cue=replacement.cue;
+      exercise.alternatives=exercise.alternatives.map(item=>item===replacement?original:item);
+      state.requests.push(action.id);
+      return state;
+    }
     case "routine-save": {
       const weekday=routineDay(action.day);
       const plan=routinePlan(action);
       state.routines??={};
-      state.routines[weekday]=plan;
+      state.routines[weekday]=updateRoutine(state.routines[weekday],plan);
       state.requests.push(action.id);
       return state;
     }
@@ -139,6 +248,7 @@ export function applyAction(previous, action, now = Date.now()) {
         const weekday=routineDay(action.day);
         const plan=state.routines?.[weekday];
         if(!plan) fail("Nenhuma rotina salva para esse dia.");
+        if(!plan.exercises.length)fail("Esse dia foi reservado para descanso.");
         state.session.routine={day:weekday,...structuredClone(plan)};
       }
       break;
@@ -178,8 +288,18 @@ export function applyAction(previous, action, now = Date.now()) {
       const met=({strength:[3.5,6],circuit:[3.5,6]})[action.intensity];
       const factor=weight===null?null:weight*time.active/3600;
       const energy=Array.isArray(met)&&factor&&time.active>=60?met.map(value=>Math.round((value-1)*factor)):null;
+      const modality=action.modality||null;
+      if(modality&&!modalities.some(item=>item.id===modality))fail("Escolha uma modalidade válida.");
       const {routine,exercises}=state.session;
-      state.workouts.unshift({day,at:now,...time,exercises,energy,...(routine?{routineTitle:routine.title}:{})});
+      const workout={day,at:now,...time,exercises,energy};
+      if(modality)workout.modality=modality;
+      if(routine){
+        const recorded=new Set(exercises.map(exercise=>exercise.planIndex));
+        workout.routineTitle=routine.title;
+        workout.routineGroups=routine.groups??[];
+        workout.routineComplete=routine.exercises.every((_exercise,index)=>recorded.has(index));
+      }
+      state.workouts.unshift(workout);
       state.session=null;
       if(time.active>=300 && !state.rest.some(entry=>entry.day===day)) award(state,"train@"+day,60,"Sessão concluída",now);
       break;
@@ -213,8 +333,18 @@ export function applyAction(previous, action, now = Date.now()) {
   for (const mission of [...missionList(state,day),...missionList(state,day,true)]) {
     if (mission.value>=mission.total && award(state,mission.key,mission.xp,"Missão · "+mission.name,now)) addItem(state.titles,mission.title);
   }
+  const training=trainingStatus(state,day);
+  if(activityActions.has(action.type)){
+    state.progressionStartedAt??=now;
+    for(const quest of questList(state,day)){
+      if(quest.value>=quest.total&&award(state,quest.key,quest.xp,"Missão · "+quest.name,now))addItem(state.titles,quest.title);
+    }
+    for(const milestone of streakMilestones){
+      if(training.best>=milestone.threshold)award(state,"streak/"+milestone.id,milestone.xp,"Halter · "+milestone.name,now);
+    }
+  }
   for (const badge of badges) {
-    if (!state.unlocked[badge.id] && badge.test(state,day)) {
+    if (!state.unlocked[badge.id] && badge.test(state,day,training)) {
       state.unlocked[badge.id]=now;
       addItem(state.titles,badge.title);
       addItem(state.avatars,badge.avatar);
