@@ -177,6 +177,24 @@ async function staticResponse(request, url, assets) {
     "Content-Type", "Cache-Control", "ETag", "Last-Modified", "Content-Range", "Accept-Ranges"
   ]);
   for (const [name, value] of Object.entries(security)) resultHeaders.set(name, value);
+  if (resultHeaders.get("Content-Type") === "video/mp4" && response.status === 200) {
+    resultHeaders.set("Accept-Ranges", "bytes");
+    const range = request.headers.get("Range")?.match(/^bytes=(\d*)-(\d*)$/);
+    const validator = request.headers.get("If-Range");
+    if (request.method === "GET" && range && (range[1] || range[2]) &&
+        (!validator || [resultHeaders.get("ETag"), resultHeaders.get("Last-Modified")].includes(validator))) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const start = range[1] ? Number(range[1]) : Math.max(0, bytes.length - Number(range[2]));
+      const end = Math.min(bytes.length - 1, range[1] && range[2] ? Number(range[2]) : bytes.length - 1);
+      if (start > end) {
+        resultHeaders.set("Content-Range", "bytes */" + bytes.length);
+        return new Response(null, {status: 416, headers: resultHeaders});
+      }
+      resultHeaders.set("Content-Range", `bytes ${start}-${end}/${bytes.length}`);
+      resultHeaders.set("Content-Length", String(end - start + 1));
+      return new Response(bytes.subarray(start, end + 1), {status: 206, headers: resultHeaders});
+    }
+  }
   const body = request.method === "HEAD" || response.status === 304 ? null : response.body;
   return new Response(body, {status: response.status, headers: resultHeaders});
 }

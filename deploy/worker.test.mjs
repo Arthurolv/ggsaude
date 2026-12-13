@@ -183,3 +183,19 @@ test("static files use the local binding without session, grants or redirects", 
     assert.equal(response.headers.has(name), false);
   }
 });
+
+test("video supports seeking when the asset binding returns a full file", async () => {
+  const worker = createWorker(async () => { throw new Error("Unexpected network"); });
+  const assetEnv = {...env, ASSETS: {fetch: () => new Response(new Uint8Array([1, 2, 3, 4]), {
+    headers: {"Content-Type": "video/mp4", ETag: '"video"'}
+  })}};
+  const fetchRange = (Range, ifRange) => worker.fetch(request("/media/sample.mp4", {
+    headers: {Range, ...(ifRange ? {"If-Range": ifRange} : {})}
+  }), assetEnv);
+  const response = await fetchRange("bytes=1-2", '"video"');
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("Content-Range"), "bytes 1-2/4");
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [2, 3]);
+  assert.equal((await fetchRange("bytes=4-")).status, 416);
+  assert.equal((await fetchRange("bytes=1-2", '"old"')).status, 200);
+});
