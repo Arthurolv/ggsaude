@@ -1,6 +1,8 @@
 import {characterOf,cosmeticById,defaultAppearance,defaultEquipment,slots,validateAppearance} from "./wardrobe.js";
 import {generateProgram} from "./program.js";
-import {challengeLengths,dayKey,flameStyles,modalities,questList,shift,startWeek,trainingStatus} from "./progression.js";
+import {equipmentLabels,exerciseById,exerciseByName,groupNames} from "./exercises.js";
+import {shopItems} from "./forge.js";
+import {challengeLengths,dayKey,flameStyles,modalities,questList,shift,startWeek,trainingStatus,validateTimeZone} from "./progression.js";
 
 export {dayKey,shift,startWeek};
 
@@ -41,7 +43,7 @@ export function missionList(state, today, week = false) {
 }
 const streakMilestones=[
   {id:"streak-warm",threshold:3,name:"Primeiras Chamas",condition:"Conclua 3 dias previstos em sequência.",rarity:"Comum",icon:"flame",tone:"orange",xp:45},
-  {id:"streak-blazing",threshold:7,name:"Forja Acesa",condition:"Conclua 7 dias previstos em sequência.",rarity:"Rara",icon:"flame",tone:"orange",xp:100,title:"Guardião da Forja"},
+  {id:"streak-blazing",threshold:7,name:"Sete Treinos na Sequência",condition:"Conclua 7 dias previstos em sequência.",rarity:"Rara",icon:"flame",tone:"orange",xp:100,title:"Guardião da Forja"},
   {id:"streak-legendary",threshold:15,name:"Força Lendária",condition:"Conclua 15 dias previstos em sequência.",rarity:"Épica",icon:"flame",tone:"purple",xp:200,title:"Força Lendária"},
   {id:"streak-immortal",threshold:30,name:"Chama Imortal",condition:"Conclua 30 dias previstos em sequência.",rarity:"Lendária",icon:"flame",tone:"orange",xp:400,title:"Chama Imortal"}
 ];
@@ -57,11 +59,15 @@ export const badges = [
   ...streakMilestones.map(milestone=>({...milestone,test:(state,day,training=trainingStatus(state,day))=>training.best>=milestone.threshold})),
   {id:"quests-5",name:"Diário de Aventuras",condition:"Conclua 5 missões novas.",rarity:"Rara",icon:"target",tone:"blue",test:s=>questsEarned(s)>=5},
   {id:"quests-20",name:"Mestre das Missões",condition:"Conclua 20 missões novas.",rarity:"Épica",icon:"target",tone:"purple",test:s=>questsEarned(s)>=20,title:"Mestre das Missões"},
-  {id:"personal-record",name:"Além da Marca",condition:"Supere um recorde em uma missão de evolução.",rarity:"Rara",icon:"chart",tone:"blue",test:s=>s.history.some(event=>event.key.startsWith("quest/personal-record@"))},
+  {id:"personal-record",name:"Primeiro Recorde Pessoal",condition:"Supere um recorde em uma missão de evolução.",rarity:"Rara",icon:"chart",tone:"blue",test:s=>s.history.some(event=>event.key.startsWith("quest/personal-record@"))},
+  {id:"first-week",name:"Primeira Semana",condition:"Vença o Guardião da Semana concluindo os dias previstos na agenda.",rarity:"Rara",icon:"shield",tone:"orange",test:s=>s.history.some(event=>event.key.startsWith("quest/training-week@"))},
+  {id:"thirty-training-days",name:"Trinta Treinos Registrados",condition:"Conclua um treino em 30 dias diferentes.",rarity:"Épica",icon:"dumbbell",tone:"purple",test:s=>uniqueDays(s.workouts.filter(workout=>workout.exercises?.length)).size>=30},
+  {id:"epic-mission",name:"Missão Épica Concluída",condition:"Complete sua primeira missão de dificuldade Épico.",rarity:"Épica",icon:"trophy",tone:"orange",test:s=>s.history.some(event=>event.difficulty==="Épico"||event.key.startsWith("quest/balance-30@"))},
 ];
-export function newPlayer(name = "Jogador", appearance = defaultAppearance) {
+export function newPlayer(name = "Jogador", appearance = defaultAppearance, timeZone) {
   const character={appearance:validateAppearance(appearance),equipment:{...defaultEquipment}};
-  return {profile:{name,avatar:"retrato",title:titles[0],target:null,frame:"Padrão",character},food:[],workouts:[],routines:{},rest:[],history:[],unlocked:{},titles:[titles[0]],avatars:avatars.slice(0,3),session:null,requests:[],xp:0};
+  const localTime=timeZone===undefined?{}:{timeZone:validateTimeZone(timeZone)};
+  return {profile:{name,avatar:"retrato",title:titles[0],target:null,frame:"Padrão",character},food:[],workouts:[],routines:{},rest:[],history:[],unlocked:{},titles:[titles[0]],avatars:avatars.slice(0,3),session:null,requests:[],xp:0,...localTime};
 }
 export function duration(session, now) {
   const delta = Math.max(0,Math.floor((now-session.changed)/1000));
@@ -91,7 +97,8 @@ function routinePlan(action) {
     if((sets===null)!==(reps===null) || (sets!==null && (!Number.isInteger(sets)||!Number.isInteger(reps)))) {
       fail("Informe séries e repetições inteiras juntas ou deixe ambas vazias.");
     }
-    return {name,sets,reps};
+    const exercise=exerciseByName(name);
+    return {name,sets,reps,...(exercise?{id:exercise.id}:{})};
   });
   return {title,exercises};
 }
@@ -113,12 +120,13 @@ function saveSchedule(state,dates,today,now) {
 }
 function programPreferences(config) {
   if(!config||typeof config!=="object"||Array.isArray(config))fail("Preencha as informações para gerar a ficha.");
-  const {goal,level,equipment,minutes,days,groups=[],limits=[],prefer="",avoid=""}=config;
-  const validateOptions=options=>Array.isArray(options)&&options.length<=20&&options.every(entry=>typeof entry==="string"&&entry.length<=40);
-  if(!validateOptions(groups)||!validateOptions(limits)||typeof prefer!=="string"||typeof avoid!=="string"||prefer.length>160||avoid.length>160){
+  const {goal,level,equipment,minutes,days,groups=[],limits=[],prefer="",avoid="",availableEquipment}=config;
+  const validateOptions=(options,max=20)=>Array.isArray(options)&&options.length<=max&&options.every(entry=>typeof entry==="string"&&entry.length<=40);
+  if(!validateOptions(groups)||!validateOptions(limits)||(availableEquipment!==undefined&&!validateOptions(availableEquipment,Object.keys(equipmentLabels).length))||typeof prefer!=="string"||typeof avoid!=="string"||prefer.length>160||avoid.length>160){
     fail("Confira as preferências e os movimentos a excluir.");
   }
-  return {goal,level,equipment,minutes,days:scheduleDays(days),groups:[...new Set(groups)],limits:[...new Set(limits)],prefer:prefer.trim(),avoid:avoid.trim()};
+  const specificEquipment=availableEquipment===undefined?{}:{availableEquipment:[...new Set(availableEquipment)]};
+  return {goal,level,equipment,minutes,days:scheduleDays(days),groups:[...new Set(groups)],limits:[...new Set(limits)],prefer:prefer.trim(),avoid:avoid.trim(),...specificEquipment};
 }
 function plannedExercise(exercise) {
   const repLabel=String(exercise.reps);
@@ -127,25 +135,91 @@ function plannedExercise(exercise) {
   const timed=minutes||/\b(?:s|seg(?:undo)?s?)\b/i.test(repLabel);
   return {...exercise,repLabel,reps:timed?null:count,...(timed?{seconds:count*exercise.sets*(minutes?60:1)}:{})};
 }
+function sameMovement(first,second) {
+  return first.id&&second.id?first.id===second.id:first.name===second.name;
+}
 function updateRoutine(previous,plan) {
   if(!previous)return plan;
   const remaining=[...previous.exercises];
-  const unchanged=remaining.length===plan.exercises.length&&remaining.every((entry,index)=>entry.name===plan.exercises[index].name);
+  const unchanged=remaining.length===plan.exercises.length&&remaining.every((entry,index)=>sameMovement(entry,plan.exercises[index]));
   const exercises=plan.exercises.map(entry=>{
-    const index=remaining.findIndex(before=>before.name===entry.name);
+    const index=remaining.findIndex(before=>sameMovement(before,entry));
     if(index<0)return entry;
     const [before]=remaining.splice(index,1);
     const sameVolume=entry.sets===before.sets&&entry.reps===before.reps;
     const sameTimed=before.seconds&&entry.sets===null&&entry.reps===null;
     const {repLabel,seconds,...metadata}=before;
-    return sameVolume||sameTimed?before:{...metadata,...entry};
+    return sameVolume||sameTimed?{...entry,...before}:{...metadata,...entry};
   });
   return unchanged?{...previous,...plan,exercises}:{...plan,exercises};
 }
-function award(state,key,xp,label,now) {
+function startSession(state,day,now) {
+  if(state.session)fail("Já existe uma sessão em andamento.");
+  const session={active:0,rest:0,changed:now,running:true,exercises:[]};
+  if(day!==undefined){
+    const weekday=routineDay(day);
+    const plan=state.routines?.[weekday];
+    if(!plan)fail("Nenhuma rotina salva para esse dia.");
+    if(!plan.exercises.length)fail("Esse dia foi reservado para descanso.");
+    session.routine={day:weekday,...structuredClone(plan)};
+  }
+  state.session=session;
+}
+function refreshRoutineGroups(routine) {
+  if(!Array.isArray(routine.groups))return;
+  const exercises=routine.exercises.map(item=>exerciseById(item.id)??exerciseByName(item.name));
+  if(exercises.every(Boolean)){
+    const groups=new Set(exercises.flatMap(exercise=>exercise.groups));
+    routine.groups=[...groups].map(group=>groupNames[group]);
+  }
+}
+function replaceExercise(routine,index,action) {
+  const exercise=routine?.exercises[index];
+  const catalogId=item=>item.id??exerciseByName(item.name)?.id;
+  const replacement=exercise?.alternatives?.find(item=>action.exerciseId!==undefined?catalogId(item)===action.exerciseId:item.name===action.name);
+  if(!replacement)fail("Escolha uma alternativa disponível para esse exercício.");
+  const original={name:exercise.name,cue:exercise.cue};
+  const originalId=catalogId(exercise);
+  if(originalId)original.id=originalId;
+  const id=catalogId(replacement);
+  if(id)exercise.id=id;
+  else delete exercise.id;
+  exercise.name=replacement.name;
+  exercise.cue=replacement.cue;
+  exercise.alternatives=exercise.alternatives.map(item=>item===replacement?original:item);
+  refreshRoutineGroups(routine);
+}
+function findPlanned(session,index) {
+  const exercise=Number.isInteger(index)&&index>=0?session?.routine?.exercises[index]:undefined;
+  if(!exercise)fail("Escolha um exercício da rotina em andamento.");
+  return exercise;
+}
+function updateSeries(aggregate) {
+  let reps=null,load=null,seconds=null;
+  for(const set of aggregate.series){
+    if(set.reps!==null)reps=Math.max(reps??0,set.reps);
+    if(set.load!==null)load=Math.max(load??0,set.load);
+    if(set.seconds!==null)seconds=(seconds??0)+set.seconds;
+  }
+  Object.assign(aggregate,{sets:aggregate.series.length,reps,load,seconds});
+}
+function writeCoins(state,key,amount,label,at) {
+  state.coins+=amount;
+  (state.coinHistory??=[]).unshift({key,amount,label,at});
+}
+function openWallet(state,now) {
+  if(state.coins!==undefined)return;
+  state.coins=0;
+  const initial=Math.floor(state.xp/10);
+  if(initial>0)writeCoins(state,"balance/initial",initial,"Progresso anterior",now);
+}
+function award(state,key,xp,label,now,metadata) {
   if (state.history.some(item=>item.key===key)) return false;
+  openWallet(state,now);
   state.xp+=xp;
-  state.history.unshift({key,xp,label,at:now});
+  state.history.unshift({key,xp,label,at:now,...metadata});
+  const coins=Math.floor(xp/10);
+  if(coins>0)writeCoins(state,"xp/"+key,coins,label,now);
   return true;
 }
 function addItem(list, item) { if (item && !list.includes(item)) list.push(item); }
@@ -153,7 +227,7 @@ export function applyAction(previous, action, now = Date.now()) {
   if (!action || typeof action.id !== "string" || !/^[\w-]{16,70}$/.test(action.id)) fail("Registro inválido.");
   if (previous.requests.includes(action.id)) return previous;
   const state = structuredClone(previous);
-  const day = dayKey(now);
+  const day = dayKey(now,state.timeZone);
   switch(action.type) {
     case "food": {
       const name = clean(action.name,90);
@@ -172,6 +246,19 @@ export function applyAction(previous, action, now = Date.now()) {
       if(state.workouts.some(entry=>entry.day===day) || state.session) fail("Registre a recuperação em um dia sem treino.");
       state.rest.unshift({day,at:now});
       break;
+    case "measure": {
+      const weight=number(action.weight,20,500,true),waist=number(action.waist,20,400,true);
+      if(weight===null&&waist===null)fail("Informe o peso ou a medida da cintura.");
+      const measurements=state.measurements??=[];
+      const index=measurements.findIndex(entry=>entry.day===day);
+      if(index<0)measurements.unshift({day,weight,waist});
+      else {
+        const current=measurements[index];
+        measurements[index]={day,weight:weight??current.weight,waist:waist??current.waist};
+      }
+      state.requests.push(action.id);
+      return state;
+    }
     case "hydrate":
       if(state.hydration?.includes(day))return previous;
       (state.hydration??=[]).push(day);
@@ -182,8 +269,32 @@ export function applyAction(previous, action, now = Date.now()) {
       return state;
     case "flame-style": {
       const style=flameStyles.find(item=>item.id===action.style);
-      if(!style || trainingStatus(state,day).best<style.threshold)fail("Esse visual do halter ainda está bloqueado.");
+      if(!style || trainingStatus(state,day).best<style.threshold)fail("Esse visual da espada ainda está bloqueado.");
       state.flameStyle=style.id;
+      state.requests.push(action.id);
+      return state;
+    }
+    case "forge-buy": {
+      const item=shopItems.find(entry=>entry.id===action.item);
+      if(!item)fail("Escolha um item da forja.");
+      const owned=state.forgeOwned??=[];
+      if(owned.includes(item.id))fail("Este item já está no seu inventário.");
+      openWallet(state,now);
+      if(state.coins<item.cost)fail("Moedas insuficientes para este item.");
+      writeCoins(state,"buy/"+item.id,-item.cost,"Forja · "+item.name,now);
+      owned.push(item.id);
+      state.requests.push(action.id);
+      return state;
+    }
+    case "forge-equip": {
+      const item=shopItems.find(entry=>entry.id===action.item);
+      const slot=item?.slot??action.slot;
+      if(!shopItems.some(entry=>entry.slot===slot)||(action.item!==""&&(!item||!state.forgeOwned?.includes(item.id)))) {
+        fail("Escolha uma peça do seu inventário.");
+      }
+      const equipped=state.forgeEquipped??={};
+      if(item)equipped[slot]=item.id;
+      else delete equipped[slot];
       state.requests.push(action.id);
       return state;
     }
@@ -200,6 +311,8 @@ export function applyAction(previous, action, now = Date.now()) {
     case "program-save": {
       const preferences=programPreferences(action.config);
       const generated=generateProgram(preferences);
+      const startDay=action.startDay===undefined?undefined:routineDay(action.startDay);
+      if(startDay!==undefined&&!generated.days.some(day=>day.day===startDay&&day.exercises.length))fail("Escolha um treino gerado para iniciar.");
       state.routines??={};
       if(action.replace!==true&&generated.days.some(({day})=>state.routines[day])) {
         fail("Já existe uma ficha nesses dias. Confirme a substituição.");
@@ -212,18 +325,14 @@ export function applyAction(previous, action, now = Date.now()) {
         const trainingDays=generated.days.filter(session=>session.groups.length>0).map(session=>session.day);
         if(trainingDays.length)saveSchedule(state,trainingDays,day,now);
       }
+      if(startDay!==undefined)startSession(state,startDay,now);
       state.requests.push(action.id);
       return state;
     }
     case "program-alternative": {
       const weekday=routineDay(action.day);
-      const exercise=Number.isInteger(action.index)&&state.routines?.[weekday]?.exercises[action.index];
-      const replacement=exercise?.alternatives?.find(item=>item.name===action.name);
-      if(!replacement)fail("Escolha uma alternativa disponível para esse exercício.");
-      const original={name:exercise.name,cue:exercise.cue};
-      exercise.name=replacement.name;
-      exercise.cue=replacement.cue;
-      exercise.alternatives=exercise.alternatives.map(item=>item===replacement?original:item);
+      if(!Number.isInteger(action.index)||action.index<0)fail("Escolha o exercício da ficha.");
+      replaceExercise(state.routines?.[weekday],action.index,action);
       state.requests.push(action.id);
       return state;
     }
@@ -242,38 +351,76 @@ export function applyAction(previous, action, now = Date.now()) {
       return state;
     }
     case "start":
-      if (state.session) fail("Já existe uma sessão em andamento.");
-      state.session={active:0,rest:0,changed:now,running:true,exercises:[]};
-      if(action.day!==undefined) {
-        const weekday=routineDay(action.day);
-        const plan=state.routines?.[weekday];
-        if(!plan) fail("Nenhuma rotina salva para esse dia.");
-        if(!plan.exercises.length)fail("Esse dia foi reservado para descanso.");
-        state.session.routine={day:weekday,...structuredClone(plan)};
-      }
+      startSession(state,action.day,now);
       break;
     case "pause":
     case "resume": {
       if (!state.session || state.session.running !== (action.type==="pause")) fail("O cronômetro já mudou de estado.");
       Object.assign(state.session,duration(state.session,now),{changed:now,running:action.type==="resume"});
+      delete state.session.restUntil;
       break;
+    }
+    case "session-alternative": {
+      const {session}=state;
+      findPlanned(session,action.index);
+      if(session.exercises.some(entry=>entry.planIndex===action.index))fail("Conclua este exercício com a alternativa já registrada.");
+      replaceExercise(session.routine,action.index,action);
+      state.requests.push(action.id);
+      return state;
+    }
+    case "log-set": {
+      const {session}=state;
+      const {planIndex}=action;
+      const planned=findPlanned(session,planIndex);
+      const reps=number(action.reps,1,1000,true),load=number(action.load,0,2000,true),seconds=number(action.seconds,1,21600,true);
+      if((reps===null&&seconds===null)||(reps!==null&&!Number.isInteger(reps))||(seconds!==null&&!Number.isInteger(seconds))) {
+        fail("Informe repetições inteiras ou a duração em segundos para esta série.");
+      }
+      let aggregate=session.exercises.find(entry=>entry.planIndex===planIndex);
+      if(aggregate&&!aggregate.series)fail("Este exercício já foi registrado como um bloco.");
+      if(!aggregate){
+        if(session.exercises.length>=60)fail("A sessão já tem 60 exercícios registrados.");
+        const id=planned.id??exerciseByName(planned.name)?.id;
+        aggregate={name:planned.name,planIndex,series:[],...(id?{id}:{})};
+        session.exercises.push(aggregate);
+      }
+      if(aggregate.series.length>=100)fail("Este exercício já tem 100 séries registradas.");
+      aggregate.series.push({id:action.id,reps,load,seconds});
+      updateSeries(aggregate);
+      if(action.startRest===true&&Number.isFinite(planned.restSeconds)&&planned.restSeconds>0){
+        Object.assign(session,duration(session,now),{changed:now,running:false,restUntil:now+planned.restSeconds*1000});
+      }
+      state.requests.push(action.id);
+      return state;
+    }
+    case "remove-set": {
+      const {session}=state;
+      const {planIndex}=action;
+      findPlanned(session,planIndex);
+      const exercise=session.exercises.find(entry=>entry.planIndex===planIndex);
+      const index=exercise?.series?.findIndex(set=>set.id===action.setId)??-1;
+      if(index<0)fail("A série informada não está nesta sessão.");
+      exercise.series.splice(index,1);
+      if(exercise.series.length)updateSeries(exercise);
+      else session.exercises.splice(session.exercises.indexOf(exercise),1);
+      state.requests.push(action.id);
+      return state;
     }
     case "exercise": {
       if(!state.session || state.session.exercises.length>=60) fail("Inicie uma sessão com espaço para novos exercícios.");
       const {planIndex}=action;
       let planned;
       if(planIndex!==undefined) {
-        const exercises=state.session.routine?.exercises;
-        if(!Number.isInteger(planIndex) || planIndex<0 || !exercises?.[planIndex]) fail("Escolha um exercício da rotina em andamento.");
+        planned=findPlanned(state.session,planIndex);
         if(state.session.exercises.some(exercise=>exercise.planIndex===planIndex)) fail("Este exercício da rotina já foi registrado.");
-        planned=exercises[planIndex];
       }
       const name=planned?.name??clean(action.name,75);
       if(!name) fail("Informe o exercício.");
       const sets=number(action.sets,1,100,true), reps=number(action.reps,1,1000,true);
       const seconds=number(action.seconds,1,21600,true), load=number(action.load,0,2000,true);
       if ((sets===null)!==(reps===null) || (sets===null && seconds===null) || (sets!==null && (!Number.isInteger(sets)||!Number.isInteger(reps)))) fail("Informe séries e repetições inteiras ou a duração do exercício.");
-      state.session.exercises.push({name,sets,reps,seconds,load,...(planned?{planIndex}:{})});
+      const id=planned?.id??exerciseByName(name)?.id;
+      state.session.exercises.push({name,sets,reps,seconds,load,...(planned?{planIndex}:{}),...(id?{id}:{})});
       break;
     }
     case "discard":
@@ -291,17 +438,21 @@ export function applyAction(previous, action, now = Date.now()) {
       const modality=action.modality||null;
       if(modality&&!modalities.some(item=>item.id===modality))fail("Escolha uma modalidade válida.");
       const {routine,exercises}=state.session;
-      const workout={day,at:now,...time,exercises,energy};
+      const rpgValid=time.active>=300&&!state.rest.some(entry=>entry.day===day);
+      const workout={day,at:now,...time,exercises,energy,rpgValid};
       if(modality)workout.modality=modality;
       if(routine){
-        const recorded=new Set(exercises.map(exercise=>exercise.planIndex));
+        const recorded=new Map(exercises.map(exercise=>[exercise.planIndex,exercise]));
         workout.routineTitle=routine.title;
         workout.routineGroups=routine.groups??[];
-        workout.routineComplete=routine.exercises.every((_exercise,index)=>recorded.has(index));
+        workout.routineComplete=routine.exercises.every((planned,index)=>{
+          const exercise=recorded.get(index);
+          return exercise&&(exercise.series?exercise.series.length>=(planned.sets??1):exercise.sets===null||exercise.sets>=(planned.sets??1));
+        });
       }
       state.workouts.unshift(workout);
       state.session=null;
-      if(time.active>=300 && !state.rest.some(entry=>entry.day===day)) award(state,"train@"+day,60,"Sessão concluída",now);
+      if(rpgValid)award(state,"train@"+day,60,"Sessão concluída",now);
       break;
     }
     case "profile": {
@@ -337,10 +488,10 @@ export function applyAction(previous, action, now = Date.now()) {
   if(activityActions.has(action.type)){
     state.progressionStartedAt??=now;
     for(const quest of questList(state,day)){
-      if(quest.value>=quest.total&&award(state,quest.key,quest.xp,"Missão · "+quest.name,now))addItem(state.titles,quest.title);
+      if(quest.status!=="expired"&&quest.value>=quest.total&&award(state,quest.key,quest.xp,"Missão · "+quest.name,now,{difficulty:quest.difficulty,category:quest.category,endDay:quest.endDay}))addItem(state.titles,quest.title);
     }
     for(const milestone of streakMilestones){
-      if(training.best>=milestone.threshold)award(state,"streak/"+milestone.id,milestone.xp,"Halter · "+milestone.name,now);
+      if(training.best>=milestone.threshold)award(state,"streak/"+milestone.id,milestone.xp,"Espada · "+milestone.name,now);
     }
   }
   for (const badge of badges) {

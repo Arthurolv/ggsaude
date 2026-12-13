@@ -6,7 +6,9 @@ import {test} from "node:test";
 import {applyAction,dayKey,demoPlayer,newPlayer,missionList,levelInfo,shift} from "./web/game.js";
 import {characterOf,defaultAppearance,defaultEquipment,nextCosmetic,unlockedCosmetics} from "./web/wardrobe.js";
 import {playerApi} from "./worker.js";
-import {questList,trainingStatus} from "./web/progression.js";
+import {questList,trainingStatus,trainingCalendar,validateTimeZone} from "./web/progression.js";
+import {shopItems} from "./web/forge.js";
+import {equipmentLabels} from "./web/exercises.js";
 
 const now=Date.parse("2026-12-09T19:00:00Z");
 const food={type:"food",name:"Aveia",meal:"Café da manhã",unit:"g",quantity:40,kcal:150,estimated:true};
@@ -105,13 +107,21 @@ test("a API isola jogadores e resolve atualizações concorrentes",async()=>{
   assert.equal(updatedB.routines[7].exercises.length,12);
   assert.equal(updatedB.xp,0);
   assert.deepEqual((await (await call("a")).json()).player.routines,{});
-  const generated=await call("b",action("program-save",{config:programConfig,syncSchedule:true}));
+  const generated=await call("b",action("program-save",{config:programConfig,syncSchedule:true,startDay:1}));
   assert.equal(generated.status,200);
   const {player:savedB}=await (await call("b")).json();
   assert.deepEqual(savedB.trainingPreferences,programConfig);
   assert.ok(savedB.routines[1].groups.includes("Peito"));
   assert.equal(savedB.routines[7].exercises.length,12);
   assert.equal(savedB.xp,0);
+  assert.deepEqual(savedB.session.exercises,[]);
+  assert.ok(savedB.session.routine.exercises[0].id);
+  assert.equal((await call("b",action("log-set",{planIndex:0,reps:9,load:10.5}))).status,200);
+  const {player:resumed}=await (await call("b")).json();
+  assert.equal(resumed.session.exercises[0].series[0].load,10.5);
+  assert.equal(resumed.session.exercises[0].id,savedB.session.routine.exercises[0].id);
+  assert.equal(resumed.xp,0);
+  assert.equal((await (await call("a")).json()).player.session,null);
 });
 
 test("XP desbloqueia cosméticos e permite equipar ou restaurar a peça inicial",()=>{
@@ -232,29 +242,36 @@ test("sessão usa a versão da rotina capturada ao iniciar e salva só exercíci
 
 const monday=Date.parse("2026-12-14T18:00:00Z");
 const later=(day,parents=monday)=>parents+day*86400000;
-function finishShortWorkout(player,start,exercise={name:"Remada",sets:3,reps:8,load:20},modality) {
+function finishRecordedWorkout(player,start,exercise={name:"Remada",sets:3,reps:8,load:20},modality,seconds=300) {
   player=applyAction(player,action("start"),start);
   player=applyAction(player,action("exercise",exercise),start+1000);
-  return applyAction(player,action("finish",{modality}),start+60000);
+  return applyAction(player,action("finish",{modality}),start+seconds*1000);
 }
 
 test("sequência usa dias previstos únicos, preserva a marca e zera só após o dia perdido",()=>{
   let player=applyAction(newPlayer(),action("schedule",{days:[5,3,1]}),monday);
   const summary=(date)=>trainingStatus(player,dayKey(date));
-  player=finishShortWorkout(player,monday+120000);
-  player=finishShortWorkout(player,monday+240000);
+  player=finishRecordedWorkout(player,monday+120000);
+  player=finishRecordedWorkout(player,monday+480000);
   assert.equal(summary(monday).current,1);
-  player=finishShortWorkout(player,later(1));
+  player=finishRecordedWorkout(player,later(1));
   assert.equal(summary(later(1)).current,1);
   assert.equal(summary(later(2)).current,1);
-  player=finishShortWorkout(player,later(2));
-  player=finishShortWorkout(player,later(4));
+  player=finishRecordedWorkout(player,later(2));
+  player=finishRecordedWorkout(player,later(4));
   assert.equal(summary(later(4)).stage.id,"warm");
   assert.equal(summary(later(7)).current,3);
   const xp=player.xp;
   assert.equal(summary(later(8)).current,0);
   assert.equal(summary(later(8)).best,3);
   assert.equal(summary(later(8)).reset,dayKey(later(7)));
+  assert.deepEqual(summary(later(8)).runs,[{start:dayKey(monday),end:dayKey(later(4)),count:3}]);
+  const boss=questList(player,dayKey(later(4))).find(quest=>quest.category==="boss");
+  assert.equal(boss.status,"done");
+  assert.equal(boss.total,3);
+  assert.equal(boss.endDay,dayKey(later(6)));
+  assert.equal(player.history.filter(event=>event.key===boss.key).length,1);
+  assert.ok(player.unlocked["first-week"]);
   assert.equal(player.history.filter(event=>event.key==="streak/streak-warm").length,1);
   assert.ok(player.unlocked["streak-warm"]);
   assert.throws(()=>applyAction(player,action("flame-style",{style:"gold"}),later(8)),/bloqueado/);
@@ -264,10 +281,10 @@ test("sequência usa dias previstos únicos, preserva a marca e zera só após o
 });
 
 test("mudanças na agenda valem no dia seguinte e treinos anteriores não entram retroativamente",()=>{
-  let player=finishShortWorkout(newPlayer(),monday-240000);
+  let player=finishRecordedWorkout(newPlayer(),monday-360000);
   player=applyAction(player,action("schedule",{days:[1,3]}),monday);
   assert.equal(trainingStatus(player,dayKey(monday)).current,0);
-  player=finishShortWorkout(player,monday+120000);
+  player=finishRecordedWorkout(player,monday+120000);
   player=applyAction(player,action("schedule",{days:[2,4]}),monday+240000);
   const current=trainingStatus(player,dayKey(monday));
   assert.deepEqual(current.days,[1,3]);
@@ -329,14 +346,15 @@ test("programa preserva dias avulsos, alternativas reversíveis e mede grupos co
   const {exercises}=player.session.routine;
   const record=(index)=>action("exercise",{planIndex:index,seconds:60});
   player=applyAction(player,record(0),monday+2000);
-  player=applyAction(player,action("finish"),monday+61000);
+  player=applyAction(player,action("finish"),monday+301000);
   assert.equal(player.workouts[0].routineComplete,false);
+  assert.equal(player.workouts[0].rpgValid,true);
   const groupQuest=()=>questList(player,dayKey(monday)).find(quest=>quest.key.startsWith("quest/group-coverage@"));
   assert.equal(groupQuest().value,0);
 
-  player=applyAction(player,action("start",{day:1}),monday+120000);
-  for(let i=0;i<exercises.length;i++)player=applyAction(player,record(i),monday+121000+i);
-  player=applyAction(player,action("finish"),monday+180000);
+  player=applyAction(player,action("start",{day:1}),monday+361000);
+  for(let i=0;i<exercises.length;i++)player=applyAction(player,record(i),monday+362000+i);
+  player=applyAction(player,action("finish"),monday+661000);
   assert.equal(player.workouts[0].routineComplete,true);
   assert.deepEqual(player.workouts[0].routineGroups,source.groups);
   assert.equal(groupQuest().value,source.groups.length);
@@ -350,15 +368,155 @@ test("programa preserva dias avulsos, alternativas reversíveis e mede grupos co
 });
 
 test("recordes e modalidade nova avançam a missão uma vez por período",()=>{
-  let player=finishShortWorkout(newPlayer(),monday,{name:"Remada",sets:3,reps:8,load:20},"strength");
+  let player=finishRecordedWorkout(newPlayer(),monday,{name:"Remada",sets:3,reps:8,load:20},"strength");
   let quests=questList(player,dayKey(monday));
   assert.equal(quests.find(item=>item.key.startsWith("quest/personal-record@")).value,0);
-  player=finishShortWorkout(player,later(1),{name:"Remada",sets:3,reps:9,load:20},"strength");
-  player=finishShortWorkout(player,later(2),{name:"Corrida",seconds:60},"cardio");
+  player=finishRecordedWorkout(player,later(1),{name:"Remada",sets:3,reps:9,load:20},"strength");
+  player=finishRecordedWorkout(player,later(2),{name:"Corrida",seconds:60},"cardio");
   quests=questList(player,dayKey(later(2)));
   for(const id of ["personal-record","novel-exercise","novel-modality"]) {
     assert.equal(quests.find(item=>item.key.startsWith("quest/"+id+"@")).status,"done");
     assert.equal(player.history.filter(entry=>entry.key.startsWith("quest/"+id+"@")).length,1);
   }
   assert.ok(player.unlocked["personal-record"]);
+});
+
+test("registra, corrige e agrega séries reais, com descanso e instantâneo da alternativa",()=>{
+  const player=newPlayer();
+  player.routines[1]={title:"Remadas",groups:["Costas"],exercises:[{
+    id:"remada",name:"Remada",sets:2,reps:10,restSeconds:60,cue:"Mantenha o controle.",
+    alternatives:[{id:"remada-sentada",name:"Remada sentada",cue:"Controle o retorno."}]
+  }]};
+  let active=applyAction(player,action("start",{day:1}),monday);
+  active=applyAction(active,action("session-alternative",{index:0,exerciseId:"remada-sentada"}),monday+1000);
+  assert.equal(active.session.routine.exercises[0].id,"remada-sentada");
+  assert.equal(active.session.routine.exercises[0].alternatives[0].id,"remada");
+  assert.equal(active.routines[1].exercises[0].id,"remada");
+  assert.throws(()=>applyAction(active,action("log-set",{planIndex:0}),monday),/Informe repetições/);
+  const first=action("log-set",{planIndex:0,reps:7,load:12,seconds:30,startRest:true});
+  active=applyAction(active,first,monday+30000);
+  assert.equal(active.xp,0);
+  assert.equal(active.session.restUntil,monday+90000);
+  assert.equal(active.session.running,false);
+  assert.equal(active.session.active,30);
+  assert.equal(applyAction(active,first,monday+31000),active);
+  assert.throws(()=>applyAction(active,action("session-alternative",{index:0,name:"Remada"}),monday+34000),/registrada/);
+  active=applyAction(active,action("resume"),monday+90000);
+  assert.equal(active.session.restUntil,undefined);
+  assert.equal(active.session.rest,60);
+  assert.equal(applyAction(active,action("finish"),monday+360000).workouts[0].routineComplete,false);
+  const second=action("log-set",{planIndex:0,reps:9,load:14.5,seconds:40});
+  active=applyAction(active,second,monday+100000);
+  active=applyAction(active,action("remove-set",{planIndex:0,setId:first.id}),monday+101000);
+  assert.equal(active.session.exercises[0].sets,1);
+  assert.equal(active.session.exercises[0].seconds,40);
+  active=applyAction(active,action("log-set",{planIndex:0,reps:8,load:13,seconds:28}),monday+105000);
+  const logged=active.session.exercises[0];
+  assert.deepEqual({sets:logged.sets,reps:logged.reps,load:logged.load,seconds:logged.seconds,id:logged.id},
+    {sets:2,reps:9,load:14.5,seconds:68,id:"remada-sentada"});
+  const finished=applyAction(active,action("finish"),monday+375000);
+  assert.deepEqual(finished.workouts[0].exercises[0],logged);
+  assert.equal(finished.workouts[0].routineComplete,true);
+  assert.equal(finished.session,null);
+  const seriesQuest=questList(finished,dayKey(monday)).find(quest=>quest.key.startsWith("quest/series-log@"));
+  assert.equal(seriesQuest.status,"done");
+});
+
+test("desafio expirado mantém o prazo e não paga depois do último dia",()=>{
+  let player=applyAction(newPlayer(),action("challenge-enroll",{duration:7}),monday);
+  for(let i=1;i<=3;i++)player=applyAction(player,action("hydrate"),later(i));
+  player.hydration.push(dayKey(later(6))); // check-in anterior existente, sem objetivo premiado
+  player=applyAction(player,action("hydrate"),later(7));
+  const expired=questList(player,dayKey(later(7))).find(quest=>quest.category==="special");
+  assert.equal(expired.status,"expired");
+  assert.equal(expired.endDay,dayKey(later(6)));
+  assert.equal(expired.value,expired.total);
+  assert.equal(player.history.some(event=>event.key===expired.key),false);
+});
+
+test("calendário distingue descanso, pendência, falta e múltiplos registros sem mudar a sequência",()=>{
+  let player=applyAction(newPlayer(),action("schedule",{days:[1,3,5]}),monday);
+  player=finishRecordedWorkout(player,monday+120000);
+  player=finishRecordedWorkout(player,monday+480000);
+  player=finishRecordedWorkout(player,later(1));
+  const marked=trainingCalendar(player,dayKey(monday),"week",dayKey(later(2))).days;
+  assert.deepEqual(marked.map(entry=>entry.status),["done","done","pending","rest","planned","rest","rest"]);
+  assert.equal(marked[0].workouts,2);
+  assert.equal(marked[1].planned,false);
+  const closed=trainingCalendar(player,dayKey(monday),"week",dayKey(later(3))).days;
+  assert.equal(closed[2].status,"missed");
+  assert.equal(trainingStatus(player,dayKey(later(3))).best,1);
+  assert.equal(trainingCalendar(player,"2028-02-10","month").days.length,29);
+});
+
+test("novas contas registram datas no fuso escolhido e preservam o padrão anterior",()=>{
+  const time=Date.parse("2026-12-14T23:30:00Z");
+  const tokyo=newPlayer("A",undefined,"Asia/Tokyo");
+  assert.equal(validateTimeZone("Asia/Tokyo"),tokyo.timeZone);
+  assert.throws(()=>newPlayer("A",undefined,"+08:00"),/fuso horário/);
+  assert.equal(applyAction(tokyo,action("food",food),time).food[0].day,"2026-12-15");
+  assert.equal(applyAction(newPlayer(),action("food",food),time).food[0].day,"2026-12-14");
+});
+
+test("compra e equipa itens mantendo histórico de moedas, propriedade e XP",()=>{
+  const legacy=newPlayer();
+  const item=shopItems[0];
+  legacy.xp=1000;
+  assert.throws(()=>applyAction(legacy,action("forge-equip",{item:item.id}),now),/inventário/);
+  const purchase=action("forge-buy",{item:item.id});
+  let player=applyAction(legacy,purchase,now);
+  assert.equal(player.coins,100-item.cost);
+  assert.deepEqual(player.coinHistory.map(entry=>entry.amount),[-item.cost,100]);
+  assert.equal(applyAction(player,purchase,now),player);
+  assert.throws(()=>applyAction(player,action("forge-buy",{item:item.id}),now),/já está/);
+  player=applyAction(player,action("forge-equip",{item:item.id}),now);
+  assert.equal(player.forgeEquipped[item.slot],item.id);
+  player=applyAction(player,action("forge-equip",{item:"",slot:item.slot}),now);
+  assert.equal(player.forgeEquipped[item.slot],undefined);
+  assert.deepEqual(player.forgeOwned,[item.id]);
+  assert.equal(player.xp,legacy.xp);
+  player=applyAction(player,action("food",food),now);
+  assert.equal(player.coins,102-item.cost);
+  assert.equal(player.coinHistory.filter(entry=>entry.key==="balance/initial").length,1);
+});
+
+test("medidas voluntárias são separadas do XP e preservam o outro campo do dia",()=>{
+  let player=applyAction(newPlayer(),action("measure",{weight:72.4}),now);
+  player=applyAction(player,action("measure",{waist:85}),now);
+  assert.deepEqual(player.measurements,[{day:dayKey(now),weight:72.4,waist:85}]);
+  assert.equal(player.xp,0);
+  assert.deepEqual(player.history,[]);
+  assert.throws(()=>applyAction(player,action("measure",{weight:0}),now),/valores/);
+});
+
+test("salva e inicia ficha gerada atomicamente no dia selecionado",()=>{
+  const player=newPlayer();
+  assert.throws(()=>applyAction(player,action("program-save",{config:programConfig,startDay:2}),monday),/treino gerado/);
+  assert.deepEqual(player.routines,{});
+  const config={...programConfig,availableEquipment:Object.keys(equipmentLabels)};
+  const updated=applyAction(player,action("program-save",{config,startDay:1}),monday);
+  assert.deepEqual(updated.trainingPreferences.availableEquipment,config.availableEquipment);
+  assert.equal(updated.session.routine.title,updated.routines[1].title);
+  assert.equal(updated.session.routine.day,1);
+  assert.deepEqual(updated.session.exercises,[]);
+  assert.throws(()=>applyAction(updated,action("program-save",{config:programConfig,startDay:3,replace:true}),monday),/andamento/);
+  assert.equal(updated.session.routine.day,1);
+});
+
+test("sessão curta aparece no calendário sem avançar a espada ou o chefe; registros antigos continuam válidos",()=>{
+  let player=applyAction(newPlayer(),action("schedule",{days:[1]}),monday);
+  player=finishRecordedWorkout(player,monday+3000,undefined,undefined,5);
+  const today=dayKey(monday);
+  assert.equal(player.workouts[0].rpgValid,false);
+  assert.equal(trainingCalendar(player,today).days[0].status,"done");
+  assert.equal(trainingStatus(player,today).current,0);
+  assert.equal(questList(player,today).find(quest=>quest.category==="boss").value,0);
+  assert.equal(player.xp,0);
+  const legacy=structuredClone(player);
+  delete legacy.workouts[0].rpgValid;
+  assert.equal(trainingStatus(legacy,today).current,1);
+  player=finishRecordedWorkout(player,monday+120000);
+  assert.equal(player.workouts[0].rpgValid,true);
+  assert.equal(trainingStatus(player,today).current,1);
+  assert.equal(questList(player,today).find(quest=>quest.category==="boss").status,"done");
 });

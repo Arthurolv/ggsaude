@@ -1,30 +1,67 @@
 # GGsaude
 
-Diário de alimentação e treino com progressão de RPG. O site usa o banco D1 e tem cadastro e login por e-mail e senha.
+Diário de treinos e alimentação com progressão de RPG medieval. As fichas combinam as preferências do jogador com um catálogo de exercícios. A espada acompanha a sequência de treinos e o personagem evolui com XP.
 
 ## Desenvolvimento local
 
-Use Node.js 24 ou posterior. Nesta pasta, execute `npm ci` e `npm run dev`. Abra `http://127.0.0.1:4173/`. A versão local usa SQLite em memória. Defina `GGSAUDE_DEV_DB` como o caminho de um arquivo SQLite local para preservar dados entre reinícios.
+Requer Node.js 24 ou posterior e npm. Execute os comandos na pasta do projeto.
 
-`npm run check` verifica o diário, a autenticação, a geração de fichas, as missões e a sequência. `npm run build` gera o Worker em `dist/server/index.js`. As migrações estão em `drizzle/`.
+```sh
+npm ci
+npm run dev
+```
 
-## Contas
+Abra [GGsaude local](http://127.0.0.1:4173/). O servidor usa SQLite em memória. Para manter os dados entre reinícios, informe um arquivo SQLite em `GGSAUDE_DEV_DB`. `GGSAUDE_PORT` permite usar outra porta local.
 
-O e-mail funciona como identificador da conta. No cadastro, guarde o código de recuperação exibido pela GGsaude. Para redefinir a senha, use o e-mail e esse código. A redefinição encerra as sessões anteriores e emite um novo código.
+```powershell
+$env:GGSAUDE_DEV_DB = Join-Path $env:TEMP "ggsaude-revisao.sqlite"
+npm run dev
+```
 
-Quem já usava a versão com login do ChatGPT pode vincular o diário anterior na tela de criação do personagem. A vinculação exige entrar na conta anterior e deve ser feita antes de criar um personagem na conta nova.
+Em outro terminal, execute os testes e verifique o build.
 
-## Ficha de treino e sequência
+```sh
+npm run check
+npm run build
+```
 
-Em **Treinos → Sugestões personalizadas**, configure objetivo, experiência, equipamentos, tempo por sessão e dias disponíveis. Os filtros de prioridades e movimentos ajustam a seleção. Revise a ficha e salve para usar os treinos em **Minha ficha**. As orientações usam como referência o [posicionamento do ACSM sobre treino de resistência](https://pubmed.ncbi.nlm.nih.gov/41843416/) e as [orientações de técnica da Mayo Clinic](https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/weight-training/art-20045842).
+O build gera o Worker em `dist/server/index.js` e copia o manifesto e as migrações para `dist/`.
 
-Em **Evolução**, escolha os dias da sua sequência. A primeira seleção vale no mesmo dia. Alterações posteriores começam no dia seguinte, no horário de Brasília. Só sessões concluídas com exercício registrado entram na contagem. Cada dia planejado conta uma vez. Dias livres preservam a sequência. Se faltar em um dia planejado, a sequência atual zera ao terminar o dia, e o recorde, os visuais, as conquistas e o XP ficam na conta.
+## Fluxos principais
 
-Em **Missões**, filtre por categoria ou estado e inicie um desafio de 7, 14 ou 30 dias. Os desafios contam check-ins de atividades diferentes, incluindo recuperação.
+- **Treinos → Sugestões personalizadas.** Escolha objetivo, experiência, dias, tempo, equipamentos e prioridades. Indique movimentos ou exercícios que deseja evitar. Revise a divisão semanal, confira séries, descanso e alternativas, e salve a ficha.
+- **Treinos → Minha ficha.** Abra o dia planejado, inicie uma sessão e registre as séries realizadas com repetições e carga, ou duração quando aplicável. A demonstração e as instruções podem ser consultadas durante a sessão. A ficha completa exige o registro dos exercícios e das séries previstos.
+- **Calendário e evolução.** Consulte semanas ou meses e diferencie dias planejados, pendentes, concluídos, livres e perdidos. A espada muda de estágio com a sequência atual. Evolução reúne o recorde, as sequências anteriores e as medidas registradas voluntariamente.
+- **Livro de missões.** Filtre por categoria ou estado e acompanhe o Guardião da Semana, desafios de 7, 14 e 30 dias, metas de evolução e recuperação.
+- **Inventário e forja.** Equipe armaduras, elmos e escudos conforme o nível. Use moedas virtuais do jogo para adquirir acabamentos e efeitos da espada. A carteira mantém o registro das transações.
 
-## Regras do diário
+As recomendações usam um catálogo e regras locais. As referências de treino são o [posicionamento do ACSM sobre treino de resistência](https://pubmed.ncbi.nlm.nih.gov/41843416/) e as [orientações de técnica da Mayo Clinic](https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/weight-training/art-20045842).
 
-- As missões seguem o horário de Brasília. A semana começa na segunda-feira.
-- O diário alimentar aceita dados manuais. Valores aproximados recebem o símbolo ≈ e macronutrientes ausentes são tratados como desconhecidos.
-- O gasto calórico ativo usa peso, tipo de treino e tempo ativo. A faixa é derivada dos valores de intensidade do [Compêndio de Atividades Físicas de 2024](https://pacompendium.com/conditioning-exercise/) e pode divergir do gasto individual.
-- O servidor limita XP por refeição e por dia de treino, usa o próprio relógio e evita recompensas repetidas. As atividades continuam sendo autodeclaradas.
+## Datas, histórico e progressão
+
+As contas novas registram o fuso horário do navegador. As anteriores usam o padrão `America/Sao_Paulo`. A semana começa na segunda-feira. A primeira seleção de dias planejados vale no mesmo dia. Edições posteriores passam a valer no dia seguinte e preservam o planejamento anterior.
+
+Cada dia planejado conta uma vez na sequência com uma sessão concluída de pelo menos cinco minutos ativos e um exercício registrado. O check-in de recuperação do dia registra a escolha de descanso para o RPG. Dias livres preservam a sequência. Um dia planejado sem treino válido encerra a sequência ao terminar o dia local. O recorde, o XP, o nível e os itens já obtidos permanecem. Os estágios visuais e seus marcos ficam em `web/progression.js`.
+
+O servidor valida os registros e concede XP uma vez por objetivo. O prêmio base de treino exige pelo menos cinco minutos ativos em uma sessão concluída. XP mede a progressão no jogo. Os resultados físicos ficam no histórico de treinos e de medidas. No diário alimentar, valores aproximados recebem o símbolo ≈ e macronutrientes ausentes ficam como desconhecidos. A estimativa de gasto calórico ativo usa o [Compêndio de Atividades Físicas de 2024](https://pacompendium.com/conditioning-exercise/).
+
+## Dados e autenticação
+
+O Worker usa Cloudflare D1. O desenvolvimento local executa as migrações existentes de `drizzle/` no SQLite. Fichas, séries, agenda, missões, medidas e inventário ampliam o estado JSON da conta na tabela `players`. Esta atualização usa o esquema SQL existente e mantém os estados anteriores compatíveis.
+
+A API resolve a conta pela sessão, valida a origem das alterações e aplica os registros ao estado do próprio jogador. O controle de revisão protege atualizações concorrentes e as chaves de ação e de recompensa evitam duplicações. A autenticação usa Argon2id para senhas, cookies de sessão HttpOnly e um código de recuperação de uso único.
+
+O e-mail identifica a conta. Guarde o código exibido no cadastro. Ao redefinir a senha, a GGsaude encerra as sessões anteriores e emite um novo código. Quem usava a versão com login do ChatGPT pode vincular o diário na tela de criação do personagem, antes de criar outro personagem.
+
+## Mídia e arte
+
+Cada demonstração é referenciada pelo identificador do catálogo em `web/exercises.js`. Os arquivos locais ficam em `web/media/` e são entregues com cache. O catálogo e o [inventário de mídia](EXERCISE-MEDIA.md) registram autores, fontes e licenças. Exercícios sem fotografia exibem um espaço reservado e as informações do catálogo quando disponíveis.
+
+A espada evolutiva, a armadura, o elmo e o escudo são pixel art original renderizada em Canvas por `web/flame.js` e `web/sprite.js`.
+
+## Roteiro de revisão local
+
+1. Crie uma conta local. Gere uma ficha de acordo com o equipamento disponível, confira as imagens e orientações dos exercícios, abra os dias sugeridos e salve.
+2. Abra a ficha salva e consulte a demonstração de um exercício. Troque por uma alternativa, confira a nova referência e inicie a sessão. Registre séries e recarregue a página para confirmar a persistência.
+3. Finalize a sessão, consulte a semana e o mês no calendário e reveja a atualização da sequência, do Livro de missões e do histórico de XP. Use `npm run check` para os cenários com datas controladas, reenvio de pedidos e concorrência.
+4. Confira os equipamentos, os visuais da espada, a carteira e o histórico de medidas. Verifique também a versão móvel e um exercício sem imagem.

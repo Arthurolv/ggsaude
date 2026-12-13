@@ -2,7 +2,7 @@ import {createServer} from "node:http";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync,readdirSync} from "node:fs";
 import {join} from "node:path";
-import {readAssets,root} from "./build.mjs";
+import {readAssets,readMediaAssets,root} from "./build.mjs";
 import {handler} from "./worker.js";
 
 const db=new DatabaseSync(process.env.GGSAUDE_DEV_DB||":memory:");
@@ -36,6 +36,7 @@ const binding={
 };
 const port=Number(process.env.GGSAUDE_PORT)||4173;
 const origin="http://127.0.0.1:"+port;
+const mediaAssets=await readMediaAssets();
 const server=createServer(async (incoming,outgoing)=>{
   try{
     if(incoming.headers.host!==new URL(origin).host){outgoing.writeHead(400).end();return;}
@@ -44,7 +45,8 @@ const server=createServer(async (incoming,outgoing)=>{
     const path=incoming.url;
     const request=new Request(origin+path,{method:incoming.method,headers,
       ...(["GET","HEAD"].includes(incoming.method)?{}:{body:incoming,duplex:"half"})});
-    const response=await handler(await readAssets()).fetch(request,{DB:binding});
+    const assets=path.startsWith("/media/")?mediaAssets:await readAssets({media:false});
+    const response=await handler(assets).fetch(request,{DB:binding});
     outgoing.writeHead(response.status,Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   }catch{outgoing.writeHead(500).end();}

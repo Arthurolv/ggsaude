@@ -1,8 +1,10 @@
 import {appearanceOptions, characterOf, cosmeticById, cosmetics, defaultAppearance, defaultEquipment, nextCosmetic, slots, unlockedCosmetics} from "./wardrobe.js";
 import {drawAvatar, drawItem} from "./sprite.js";
 import {generateProgram, programOptions} from "./program.js";
-import {challengeLengths, flameStyles, modalities, questList, trainingStatus} from "./progression.js";
+import {challengeLengths, flameStyles, modalities, questList, trainingCalendar, trainingStatus} from "./progression.js";
 import {drawFlame} from "./flame.js";
+import {exerciseById, exerciseByName, groupNames} from "./exercises.js";
+import {forgeItem, shopItems, walletBalance} from "./forge.js";
 import {applyAction, badges, dayKey, demoPlayer, duration, goalByLevel, levelInfo, meals, missionList, shift, startWeek} from "./game.js";
 
 const paths = {
@@ -13,6 +15,10 @@ const paths = {
   target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   trophy:'<path d="M8 21h8m-4-4v4M7 4h10v7a5 5 0 0 1-10 0zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4"/>',
   drop:'<path d="M12 2c3 5 7 8 7 13a7 7 0 0 1-14 0c0-5 4-8 7-13z"/><path d="M8 16a4 4 0 0 0 3 3"/>',
+  sword:'<path d="M13 3h8v8l-8 8-8-8 8-8zM7 16l-4 4m1-8 8 8M14 10l5-5"/>',
+  book:'<path d="M3 4h7a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H3zM21 4h-7a2 2 0 0 0-2 2m0 15a3 3 0 0 1 3-3h6V4M6 8h3m-3 4h3m6-4h3m-3 4h3"/>',
+  anvil:'<path d="M2 5h7v4h13l-4 4h-5v3l4 3H7l4-3v-3H8L2 8z"/>',
+  coin:'<circle cx="12" cy="12" r="9"/><path d="M12 7v10m3-8h-4a1.5 1.5 0 1 0 0 3h2a1.5 1.5 0 1 1 0 3H9"/>',
   shirt:'<path d="m8 3-5 3-1 5 4 1 1-3v12h10V9l1 3 4-1-1-5-5-3M8 3a4 4 0 0 0 8 0"/>',
   gift:'<path d="M3 8h18v4H3zm2 4h14v9H5zM12 8v13m0-13C6 8 5 6 6 4s5-1 6 4Zm0 0c6 0 7-2 6-4s-5-1-6 4Z"/>',
   user:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>',
@@ -37,13 +43,13 @@ const paths = {
 const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]||paths.bolt}</svg>`;
 const pages = {
   inicio:["Visão geral","home"], alimentacao:["Alimentação","apple"], treinos:["Treinos","dumbbell"],
-  armario:["Armário","shirt"], evolucao:["Evolução","flame"], missoes:["Missões","target"], conquistas:["Conquistas","trophy"], recompensas:["Recompensas","gift"], perfil:["Meu perfil","user"]
+  armario:["Inventário","shirt"], forja:["Forja","anvil"], evolucao:["Evolução","sword"], missoes:["Livro de missões","book"], conquistas:["Conquistas","trophy"], recompensas:["Recompensas","gift"], perfil:["Meu perfil","user"]
 };
 const tones = {green:"var(--accent)",purple:"var(--purple)",blue:"var(--blue)",orange:"var(--orange)"};
 const main=document.querySelector("main"), dialog=document.querySelector("dialog");
 const fmt=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:1});
 const nf=value=>fmt.format(value);
-const timeDate=at=>new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short"}).format(at);
+const timeDate=at=>new Intl.DateTimeFormat("pt-BR",{timeZone:state.timeZone??"America/Sao_Paulo",dateStyle:"short"}).format(at);
 const esc=value=>String(value??"").replace(/[&<>"']/g, char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const btn=(label,key,command,cls="")=>`<button type="button" class="btn ${cls}" data-action="${command}">${key?icon(key):""}${label}</button>`;
 const go=(label,key,page,cls="")=>`<a class="btn ${cls}" href="#${page}">${key?icon(key):""}${label}</a>`;
@@ -58,14 +64,14 @@ function avatar(value) {
   const initials=state.profile.name.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("");
   return esc(initials.toLocaleUpperCase("pt-BR"));
 }
-let demo=true, ready=false, account=null, legacyReady=false, busy=false, period=7, chartMetric="kcal", gearFilter="all", routineDay=null, trainingView="routine", programDraft=null, missionCategory="all", questFilter="all", showHistory="all", unread=false, toastTimer;
+let demo=true, ready=false, account=null, legacyReady=false, busy=false, period=7, chartMetric="kcal", gearFilter="all", routineDay=null, trainingView="routine", programDraft=null, calendarDay=null, calendarPeriod="week", exerciseMetric="", missionCategory="all", questFilter="all", showHistory="all", unread=false, toastTimer;
 let today=dayKey(Date.now()), state=demoPlayer(Date.now());
 let page=pages[location.hash.slice(1)]?location.hash.slice(1):"inicio";
 
-const dateLabel=new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"numeric",month:"long",timeZone:"America/Sao_Paulo"});
+const dateLabel=at=>new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"numeric",month:"long",timeZone:state.timeZone??"America/Sao_Paulo"}).format(at);
 
 function nav() {
-  const groups=[["Diário",["inicio","alimentacao","treinos"]],["Progressão",["evolucao","armario","missoes","conquistas","recompensas"]],["Conta",["perfil"]]];
+  const groups=[["Diário",["inicio","alimentacao","treinos"]],["Guilda",["evolucao","missoes","armario","forja","conquistas","recompensas"]],["Conta",["perfil"]]];
   document.querySelector("#nav").innerHTML=groups.map(([label, links])=>`<div class="nav-group"><p class="nav-label">${label}</p>${links.map(key=>`<a href="#${key}" class="nav-item ${page===key?"active":""}" ${page===key?'aria-current="page"':""}>${icon(pages[key][1])}${pages[key][0]}</a>`).join("")}</div>`).join("");
   document.querySelector("#breadcrumb").textContent=account?pages[page][0]:"Demonstração";
 
@@ -156,17 +162,22 @@ function character(player) {
       <h2 id="character-heading">${esc(state.profile.name)}</h2><p class="game-rank">${esc(rank)}</p>
       <div class="spread xp-count"><strong>Nível ${player.level}</strong><span>${nf(player.xp)} / ${nf(player.goal)} XP</span></div>
       ${progress(player.xp,player.goal,"Experiência do nível","orange")}
-      <div class="actions">${go("Abrir armário","shirt","armario","primary")}${go("Histórico de XP","","recompensas","text-link")}</div>
+      <div class="actions">${go("Abrir inventário","shirt","armario","primary")}${go("Histórico de XP","","recompensas","text-link")}</div>
     </div>
     <div class="next-loot">${next?`<span class="loot-label">Próximo desbloqueio</span>${itemArt(next)}<strong>${next.name}</strong><small>Nível ${next.level} · faltam ${nf(needed)} XP</small>`:`${icon("check")}<strong>Coleção completa</strong><small>Todos os itens foram desbloqueados.</small>`}</div>
   </section>`;
+}
+function swordDisplay(stage,preview={}) {
+  const steel=preview.sword??forgeItem(state.forgeEquipped?.sword)?.style??state.flameStyle??"steel";
+  const aura=preview.aura??forgeItem(state.forgeEquipped?.aura)?.style??"";
+  return `<div class="flame-display" data-stage="${stage.id}" data-aura="${aura}"><canvas data-flame data-stage="${stage.id}" data-style="${steel}" aria-hidden="true"></canvas><span class="forge-effects" aria-hidden="true"></span></div>`;
 }
 function streakCard(status) {
   const next=status.next;
   const reset=status.reset&&status.current===0;
   return `<section class="panel streak-panel" aria-labelledby="streak-title">
     <div class="spread"><h2 id="streak-title" class="panel-title">Sequência de treinos</h2>${page==="evolucao"?"":go("Ver evolução","","evolucao","text-link")}</div>
-    <div class="streak-summary"><div class="flame-display" data-stage="${status.stage.id}"><canvas data-flame data-stage="${status.stage.id}" data-style="${state.flameStyle??"steel"}" aria-hidden="true"></canvas></div>
+    <div class="streak-summary">${swordDisplay(status.stage)}
       <dl class="streak-values"><div><dt>Atual</dt><dd>${status.current}</dd></div><div><dt>Recorde</dt><dd>${status.best}</dd></div></dl>
     </div>
     ${status.days.length?`<div class="spread streak-next"><strong>${status.stage.name}</strong><span>${next?"Próxima: "+next.name+" ("+next.threshold+" treinos)":"Evolução máxima"}</span></div>
@@ -177,38 +188,74 @@ function streakCard(status) {
 }
 function progressionPage() {
   const status=trainingStatus(state,today);
-  const calendarLabels={done:"Concluído",missed:"Perdido",planned:"Planejado",rest:"Descanso",unscheduled:"Sem agenda"};
   const daysText=days=>days.map(day=>weekdays[day-1][0]).join(", ");
   const styles=flameStyles.filter(item=>item.threshold<=status.best);
-  return heading("Evolução","Acompanhe sua sequência, seu recorde e os visuais do halter.",btn("Editar dias de treino","","schedule","primary"))+`
+  return heading("Evolução","Acompanhe sua espada, seu recorde e seu histórico de treino.",btn("Editar dias de treino","","schedule","primary"))+`
     <div class="progression-layout">
       ${streakCard(status)}
       <section class="panel">
         ${panelTitle("Dias planejados",status.days.length?daysText(status.days):"Escolha os dias que quer acompanhar.")}
         ${status.pendingDays?`<p class="hint">A partir de ${status.pendingFrom.slice(8)}/${status.pendingFrom.slice(5,7)}: ${daysText(status.pendingDays)}</p>`:""}
-        <p class="hint">Um treino concluído conta uma vez no dia planejado. Um dia planejado sem treino encerra a sequência ao terminar.</p>
+        <p class="hint">Registre um exercício e pelo menos cinco minutos ativos no dia planejado. Um dia planejado sem treino válido encerra a sequência à meia-noite.</p>
         <ul class="streak-dates">${status.recent.map(({day,status:result})=>`<li data-status="${result}"><time datetime="${day}">${day.slice(8)}/${day.slice(5,7)}</time><small>${calendarLabels[result]}</small></li>`).join("")}</ul>
+        <div class="actions">${btn("Abrir calendário","","open-calendar")}</div>
       </section>
       <section class="panel">
-        ${panelTitle("Visuais do halter")}
+        ${panelTitle("Visuais da espada")}
         <ul class="flame-styles">${flameStyles.map(item=>`<li><span>${item.name}</span><small>${item.threshold<=status.best?"Desbloqueado":"Recorde de "+item.threshold+" treinos"}</small></li>`).join("")}</ul>
-        <form data-form="flame-style">${select("Visual equipado","style",styles.map(item=>[item.id,item.name]),state.flameStyle??"steel")}${submit("Equipar visual")}</form>
+        <form data-form="flame-style">${select("Visual de sequência","style",styles.map(item=>[item.id,item.name]),state.flameStyle??"steel")}${submit("Equipar visual")}</form>
+        ${state.forgeEquipped?.sword?`<p class="hint">${forgeItem(state.forgeEquipped.sword)?.name??"Uma lâmina da Forja"} está equipada.</p>`:""}
+        <div class="actions">${go("Visitar a Forja","anvil","forja","text-link")}</div>
       </section>
       <section class="panel">
-        ${panelTitle("Recompensas e recordes")}
-        <div class="actions below">${go("Conquistas","trophy","conquistas")}${go("Histórico de XP","bolt","recompensas")}${go("Recordes de treino","dumbbell","treinos")}</div>
+        ${panelTitle("Sequências anteriores")}
+        ${status.runs.length?`<div class="rows">${status.runs.map(run=>`<div class="row"><div class="row-content"><strong>${run.count} ${run.count===1?"treino":"treinos"}</strong><small>${run.start.split("-").reverse().join("/")} a ${run.end.split("-").reverse().join("/")}</small></div></div>`).join("")}</div>`:empty("As sequências anteriores vão aparecer aqui após serem encerradas.")}
       </section>
-    </div>`;
+    </div>`+trainingMetrics();
 }
 function scheduleForm() {
   const status=trainingStatus(state,today);
   const chosen=status.pendingDays??status.days;
   modal("Dias de treino",`<form data-form="schedule">
     <fieldset class="program-days"><legend>Quando você pretende treinar?</legend>${dayChoices(chosen)}</fieldset>
-    <p class="hint">${status.days.length?"As alterações passam a valer amanhã, no horário de Brasília.":"A primeira seleção vale a partir de hoje, no horário de Brasília."} Dias livres preservam a sequência.</p>
+    <p class="hint">${status.days.length?"As alterações passam a valer amanhã.":"A primeira seleção vale a partir de hoje."} Dias livres preservam a sequência. Seu calendário usa o fuso ${esc(state.timeZone??"America/Sao_Paulo")}.</p>
     <p class="routine-edit-error" data-routine-error role="alert"></p>
     ${submit("Salvar dias")}
   </form>`);
+}
+function trainingMetrics() {
+  const workouts=state.workouts;
+  const weekly=workouts.filter(workout=>workout.day>=startWeek(today)&&workout.day<=today).length;
+  const monthly=workouts.filter(workout=>workout.day.startsWith(today.slice(0,7))&&workout.day<=today).length;
+  const planned=trainingCalendar(state,today,"week",today).days.filter(item=>item.planned&&item.day<=today);
+  const completed=planned.filter(item=>item.workouts>0).length;
+  const exerciseNames=[...new Set(workouts.flatMap(workout=>workout.exercises.map(exercise=>exercise.name)))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const selected=exerciseNames.includes(exerciseMetric)?exerciseMetric:exerciseNames[0];
+  const rows=workouts.flatMap(workout=>workout.exercises.filter(exercise=>exercise.name===selected).map(exercise=>({workout,exercise})));
+  const records=["load","reps"].map(key=>rows.reduce((max,{exercise})=>exercise[key]==null?max:Math.max(max??0,exercise[key]),null));
+  const measurements=state.measurements??[];
+  return `<section class="panel below training-journal">
+    ${panelTitle("Histórico de atividade","Consulte suas sessões e os valores que você registrou.")}
+    <div class="training-metrics">${stat("Total","dumbbell","orange",workouts.length,"sessões","Histórico completo")}
+      ${stat("Esta semana","clock","green",weekly,"sessões","Desde segunda-feira")}
+      ${stat("Este mês","clock","blue",monthly,"sessões","Mês atual")}
+      ${stat("Plano semanal","check","purple",completed+"/"+planned.length,"dias","Dias previstos até hoje")}</div>
+    <div class="layout"><div>
+      <h3>Cargas e repetições</h3>
+      ${selected?`${select("Exercício","exerciseMetric",exerciseNames.map(name=>[name,name]),selected)}
+        <p class="hint">${[records[0]!=null?"Maior carga · "+nf(records[0])+" kg":"",records[1]!=null?"Mais repetições · "+records[1]:""].filter(Boolean).join(" · ")||"Sem recordes de carga ou repetições."}</p>
+        <div class="rows">${rows.slice(0,12).map(({workout,exercise})=>`<div class="row"><div class="row-content"><strong>${timeDate(workout.at)}</strong><small>${exerciseText(exercise)}</small></div></div>`).join("")}</div>`:empty("Registre uma sessão para acompanhar seu desempenho.")}
+      <div class="actions below">${go("Histórico de alimentação","apple","alimentacao","text-link")}</div>
+    </div><div>
+      <h3>Medidas pessoais</h3>
+      <form data-form="measure">
+        <p class="hint">Preencha uma ou ambas. Você pode atualizar as medidas do dia.</p>
+        <div class="field-grid">${input("Peso (kg)","weight",'type="number" min="20" max="500" step=".1"')}${input("Cintura (cm)","waist",'type="number" min="20" max="400" step=".1"')}</div>
+        <p class="routine-edit-error" data-routine-error role="alert"></p>${submit("Salvar medidas")}
+      </form>
+      <div class="rows">${measurements.length?measurements.slice(0,12).map(entry=>`<div class="row"><div class="row-content"><strong>${entry.day.split("-").reverse().join("/")}</strong><small>${[entry.weight!=null?nf(entry.weight)+" kg":"",entry.waist!=null?nf(entry.waist)+" cm de cintura":""].filter(Boolean).join(" · ")}</small></div></div>`).join(""):empty("Nenhuma medida registrada.")}</div>
+    </div></div>
+  </section>`;
 }
 function dashboard() {
   const player=levelInfo(state.xp), stats=dayStats(today);
@@ -216,9 +263,9 @@ function dashboard() {
   const weekSessions=state.workouts.filter(workout=>workout.day>=weekStart&&workout.day<=today).length;
   const streak=trainingStatus(state,today);
   const target=state.profile.target, daily=missionList(state,today), earned=Object.keys(state.unlocked).length;
-  const date=dateLabel.format(new Date());
+  const date=dateLabel(new Date());
   const subtitle=date.charAt(0).toLocaleUpperCase("pt-BR")+date.slice(1);
-  const controls=btn("Registrar refeição","plus","food","primary")+go(state.session?"Retomar treino":"Iniciar treino","play","treinos");
+  const controls=btn("Registrar refeição","plus","food","primary")+btn(state.session?"Abrir sessão":"Iniciar treino","play","open-session");
   return heading("Seu diário",subtitle,controls)+character(player)+`
     <div class="dashboard-grid">
       <div class="diary-column">
@@ -252,7 +299,10 @@ function foodPage() {
    <div class="rows">${diary.length?diary.map(x=>`<div class="row">${tile("apple","green")}<div class="row-content"><strong>${esc(x.name)}</strong><small>${x.meal} · ${nf(x.quantity)} ${x.unit} · ${timeDate(x.at)} · ${x.estimated?"Valores aproximados":"Valores informados"}</small></div><span class="reward">${x.estimated?"≈ ":""}${nf(x.kcal)} kcal</span></div>`).join(""):empty("Nenhum alimento registrado neste período.")}</div></section>`;
 }
 function exerciseText(exercise) {
-  return [exercise.sets===null?"":exercise.sets+" × "+exercise.reps,exercise.load===null?"":nf(exercise.load)+" kg",exercise.seconds===null?"":clock(exercise.seconds)].filter(Boolean).join(" · ");
+  const volume=exercise.series?.length
+    ? [exercise.sets+(exercise.sets===1?" série":" séries"),exercise.reps!=null?"até "+exercise.reps+" reps":""].filter(Boolean).join(" · ")
+    : exercise.sets!=null&&exercise.reps!=null?exercise.sets+" × "+exercise.reps:"";
+  return [volume,exercise.load!=null?nf(exercise.load)+" kg":"",exercise.seconds!=null?clock(exercise.seconds):""].filter(Boolean).join(" · ");
 }
 const weekdays=[
   ["Seg","Segunda-feira"],["Ter","Terça-feira"],["Qua","Quarta-feira"],["Qui","Quinta-feira"],
@@ -263,6 +313,43 @@ const selectedRoutineDay=()=>routineDay??weekdayOf(today);
 const exerciseCount=count=>count+" "+(count===1?"exercício":"exercícios");
 const routineVolume=exercise=>exercise.sets!=null?`<small>${exercise.sets} × ${esc(exercise.repLabel??exercise.reps)}${exercise.restSeconds?" · "+exercise.restSeconds+" s de descanso":""}</small>`:"";
 
+function catalogExercise(exercise) {
+  return exerciseById(exercise.id)??exerciseByName(exercise.name);
+}
+const allowedMedia=path=>typeof path==="string"&&/^\/media\/[a-z0-9][a-z0-9-]*\.(webp|jpe?g|png|gif)$/.test(path);
+const exerciseImages=entry=>(entry?.media?.images??[]).filter(image=>allowedMedia(image.path));
+function exerciseThumb(exercise) {
+  const entry=catalogExercise(exercise);
+  const image=exerciseImages(entry)[0];
+  const art=image?`<img src="${esc(image.path)}" alt="" loading="lazy" decoding="async" width="96" height="72">`:`<span class="exercise-placeholder" aria-hidden="true">${icon("book")}</span>`;
+  return entry
+    ?`<button type="button" class="exercise-media" data-action="exercise-guide" data-exercise-id="${esc(entry.id)}" aria-label="Ver ${image?"demonstração":"instruções"} de ${esc(exercise.name)}">${art}</button>`
+    :`<span class="exercise-media is-missing" role="img" aria-label="Imagem indisponível para ${esc(exercise.name)}">${art}</span>`;
+}
+function showExerciseGuide(id) {
+  const entry=exerciseById(id);
+  if(!entry) return;
+  const images=exerciseImages(entry);
+  const video=entry.media?.video;
+  const hasVideo=typeof video?.path==="string"&&/^\/media\/[a-z0-9-]+\.mp4$/.test(video.path);
+  const attribution=media=>`${esc(media.author)} · <a href="${esc(media.source)}" target="_blank" rel="noopener noreferrer">Fonte</a> · <a href="${esc(media.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(media.license)}</a>${media.changes?" · "+esc(media.changes):""}${media.notice?" · "+esc(media.notice):""}`;
+  const muscleNames=(entry.groupNames??entry.groups??[]).map(group=>groupNames[group]??group);
+  modal(esc(entry.name),`<article class="exercise-manual">
+    <div class="exercise-frames">${images.length?images.map((picture,i)=>`<figure>
+      <span class="exercise-media exercise-media-large"><img src="${esc(picture.path)}" alt="${esc(picture.alt??entry.name)}" width="480" height="360" decoding="async"></span>
+      <figcaption><small>${esc(picture.alt??("Posição "+(i+1)))} · ${attribution(picture)}</small></figcaption>
+    </figure>`).join(""):`<p class="exercise-media is-missing">Demonstração visual indisponível</p>`}</div>
+    ${hasVideo?`<figure class="exercise-video"><video controls playsinline muted preload="none" src="${esc(video.path)}" poster="${esc(images[0]?.path)}" width="${video.width}" height="${video.height}" aria-label="${esc(video.alt)}"></video>
+      <figcaption><small>${attribution(video)}</small></figcaption></figure>`:""}
+    <p>${esc(entry.description??entry.cue)}</p>
+    <dl class="exercise-facts"><div><dt>Equipamento</dt><dd>${esc(entry.equipmentLabel)}</dd></div>
+      <div><dt>Músculos</dt><dd>${esc(muscleNames.join(", ")||"Atividade geral")}</dd></div>
+      <div><dt>Nível</dt><dd>${esc(entry.difficultyLabel??entry.difficulty)}</dd></div></dl>
+    ${entry.steps?.length?`<h3>Como executar</h3><ol>${entry.steps.map(step=>`<li>${esc(step)}</li>`).join("")}</ol>`:""}
+    ${entry.mistakes?.length?`<h3>Erros comuns</h3><ul>${entry.mistakes.map(tip=>`<li>${esc(tip)}</li>`).join("")}</ul>`:""}
+    ${entry.safety?`<p class="hint">${esc(entry.safety)}</p>`:""}
+  </article>`, {routine:true});
+}
 function exerciseDetails(exercise,index,day) {
   if(!exercise.cue && !exercise.alternatives?.length) return "";
   return `<details class="routine-exercise-details"><summary>Orientações e alternativas</summary>
@@ -296,11 +383,13 @@ function programFields() {
       ${select("Equipamentos","equipment",choices("equipment"),prefs.equipment)}
       ${select("Tempo por sessão","minutes",[["","Selecionar"],...[20,30,45,60,75].map(n=>[String(n),n+" min"])],String(prefs.minutes??""))}
     </div>
-    <fieldset class="program-days"><legend>Dias disponíveis</legend>${dayChoices(days)}</fieldset>
-    <details class="program-preferences" ${prefs.groups?.length||prefs.limits?.length||prefs.avoid||prefs.prefer?"open":""}>
-      <summary>Prioridades e movimentos a evitar</summary>
+    <fieldset class="program-days"><legend>Dias disponíveis</legend>${dayChoices(days)}<p class="hint" data-day-count aria-live="polite">${days.length} dia(s) selecionado(s)</p></fieldset>
+    <details class="program-preferences" ${prefs.groups?.length||prefs.limits?.length||prefs.avoid||prefs.prefer||prefs.availableEquipment?"open":""}>
+      <summary>Equipamentos, prioridades e movimentos a evitar</summary>
       ${optionChecks("Grupos que quer priorizar","groups",programOptions.groups,prefs.groups)}
       ${optionChecks("Movimentos a excluir","limits",programOptions.limits,prefs.limits)}
+      ${programOptions.availableEquipment?`<label class="check-field"><input type="checkbox" name="filterEquipment" ${prefs.availableEquipment?"checked":""}> Limitar aos equipamentos selecionados abaixo</label>
+        ${optionChecks("Equipamentos disponíveis","availableEquipment",programOptions.availableEquipment,prefs.availableEquipment)}`:""}
       <div class="field-grid">
         ${input("Exercícios preferidos (opcional)","prefer",`maxlength="160" value="${esc(prefs.prefer)}" placeholder="Separe por vírgulas"`)}
         ${input("Exercícios a evitar (opcional)","avoid",`maxlength="160" value="${esc(prefs.avoid)}" placeholder="Separe por vírgulas"`)}
@@ -320,14 +409,15 @@ function programPreview({config,plan}) {
     ${plan.days.map(({day,title,goal,groups,minutes,exercises},i)=>`<details class="program-session" ${day===startDay||i===0?"open":""}>
       <summary><strong>${weekdays[day-1][0]} · ${esc(title)}</strong><span>${minutes?"≈ "+minutes+" min":"Descanso"}</span></summary>
       <p class="panel-sub">${esc(goal)}${groups.length?" · "+esc(groups.join(", ")):""}</p>
-      <ol class="program-exercises">${exercises.map(exercise=>`<li><div class="spread"><strong>${esc(exercise.name)}</strong><small>${exercise.sets} × ${esc(exercise.reps)}${exercise.restSeconds?" · "+exercise.restSeconds+" s de descanso":""}</small></div>
-        <p>${esc(exercise.cue)}</p>
+      ${exercises.length?`<ol class="program-exercises">${exercises.map(exercise=>`<li><div class="exercise-row">
+        ${exerciseThumb(exercise)}<div class="exercise-row-content"><div class="spread"><strong>${esc(exercise.name)}</strong><small>${exercise.sets} × ${esc(exercise.reps)}${exercise.restSeconds?" · "+exercise.restSeconds+" s de descanso":""}</small></div>
+        <small>${esc(catalogExercise(exercise)?.equipmentLabel)}</small><p>${esc(exercise.cue)}</p>
         ${exercise.alternatives?.length?`<small>Alternativas: ${esc(exercise.alternatives.map(item=>item.name).join(", "))}</small>`:""}
-      </li>`).join("")}</ol>
+      </div></div></li>`).join("")}</ol>${!state.session?`<button class="btn" type="submit" form="save-program" name="startDay" value="${day}">Salvar e iniciar este treino</button>`:""}`:""}
     </details>`).join("")}
-    <form data-form="program-save" class="program-save">
+    <form id="save-program" data-form="program-save" class="program-save">
       ${overlap?'<label class="check-field"><input type="checkbox" name="replace" required> Substituir os treinos já salvos nos dias desta ficha</label>':""}
-      <label class="check-field"><input type="checkbox" name="syncSchedule" ${trainingStatus(state,today).days.length?"":"checked"}> Usar os dias de treino da ficha na sequência do halter</label>
+      <label class="check-field"><input type="checkbox" name="syncSchedule" ${trainingStatus(state,today).days.length?"":"checked"}> Usar os dias de treino da ficha na sequência da espada</label>
       <p class="routine-edit-error" data-routine-error role="alert"></p>
       ${submit("Salvar ficha semanal")}
     </form>
@@ -359,7 +449,7 @@ function routinePanel() {
     <div class="routine-week" role="group" aria-label="Dias da semana">${days}</div>
     <div class="routine-plan">
       ${plan ? `<div class="spread"><div><p class="panel-sub">${selectedName}</p><h3>${esc(plan.title)}</h3>${plan.goal?`<p class="panel-sub">${esc(plan.goal)}${plan.groups?.length?" · "+esc(plan.groups.join(", ")):""}${plan.minutes?" · ≈ "+plan.minutes+" min":""}</p>`:""}</div><div class="actions">${state.session||!plan.exercises.length?"":btn("Iniciar este treino","play","routine-start","primary")}${btn("Editar treino","","routine-edit")}${btn("Remover","","routine-remove","text-link")}</div></div>
-      ${plan.exercises.length?`<ol class="routine-exercises">${plan.exercises.map((exercise,i)=>`<li><div class="spread"><span>${esc(exercise.name)}</span>${routineVolume(exercise)}</div>${exerciseDetails(exercise,i,selected)}</li>`).join("")}</ol>`:""}` :
+      ${plan.exercises.length?`<ol class="routine-exercises">${plan.exercises.map((exercise,i)=>`<li><div class="exercise-row">${exerciseThumb(exercise)}<div class="exercise-row-content"><div class="spread"><span>${esc(exercise.name)}</span>${routineVolume(exercise)}</div>${exerciseDetails(exercise,i,selected)}</div></div></li>`).join("")}</ol>`:""}` :
       `<div class="spread routine-empty"><div><h3>${selectedName}</h3><p>Nenhum treino planejado.</p></div><div class="actions">${btn("Montar treino","plus","routine-edit","primary")}${btn("Usar sugestão","","routine-suggest")}</div></div>`}
     </div>
   </section>`;
@@ -368,12 +458,58 @@ function routinePanel() {
 function sessionPlan(session) {
   if(!session?.routine) return "";
   const planned=session.routine.exercises;
-  const done=new Set(session.exercises.map(exercise=>exercise.planIndex).filter(Number.isInteger));
+  const logs=new Map(session.exercises.map(exercise=>[exercise.planIndex,exercise]));
+  const done=planned.filter((exercise,i)=>logs.has(i)&&(logs.get(i).sets??1)>=(exercise.sets??1)).length;
   return `<section class="session-plan" aria-label="Exercícios planejados">
-    <div class="spread"><h3>${esc(session.routine.title)}</h3><span>${done.size}/${planned.length} registrados</span></div>
-    <ol class="routine-exercises">${planned.map((exercise,i)=>`<li><div class="spread">
-      <span>${esc(exercise.name)}</span>${done.has(i)?'<small class="routine-completed">Registrado</small>':`<button type="button" class="btn" data-action="exercise" data-plan-index="${i}" aria-label="Registrar ${esc(exercise.name)}">Registrar</button>`}
-    </div></li>`).join("")}</ol>
+    <div class="spread"><h3>${esc(session.routine.title)}</h3><span>${done}/${planned.length} exercícios concluídos</span></div>
+    <ol class="routine-exercises">${planned.map((exercise,i)=>{
+      const record=logs.get(i), sets=record?.sets??(record?1:0), target=exercise.sets??1;
+      return `<li><div class="exercise-row">${exerciseThumb(exercise)}<div class="exercise-row-content">
+        <div class="spread"><strong>${esc(exercise.name)}</strong>${routineVolume(exercise)}</div>
+        <p class="details ${sets>=target?"routine-completed":""}">${sets} de ${target} ${target===1?"série registrada":"séries registradas"}</p>
+        ${seriesList(record,i)}
+        ${!record||record.series?.length<100?`<button type="button" class="btn" data-action="log-planned-set" data-plan-index="${i}" aria-label="Registrar série de ${esc(exercise.name)}">${sets>=target?"Adicionar série extra":"Registrar série"}</button>`:""}
+        ${!record&&exercise.alternatives?.length?`<details class="routine-exercise-details"><summary>Alternativas</summary><form class="actions" data-form="session-alternative">
+          <input name="index" type="hidden" value="${i}">${select("Alternativa","name",exercise.alternatives.map(item=>[item.name,item.name]))}
+          <button class="btn" type="submit">Substituir exercício</button></form></details>`:""}
+      </div></div></li>`;
+    }).join("")}</ol>
+  </section>`;
+}
+
+function seriesList(exercise,planIndex) {
+  if(!exercise?.series?.length) return "";
+  return `<ol class="set-list">${exercise.series.map((set,index)=>`<li><span>Série ${index+1} · ${[set.reps!=null?set.reps+" reps":"",set.load!=null?nf(set.load)+" kg":"",set.seconds!=null?clock(set.seconds):""].filter(Boolean).join(" · ")}</span>
+    ${planIndex===undefined?"":`<button type="button" class="btn plain" data-action="remove-planned-set" data-plan-index="${planIndex}" data-set-id="${esc(set.id)}" aria-label="Remover série ${index+1} de ${esc(exercise.name)}">Remover</button>`}</li>`).join("")}</ol>`;
+}
+
+const calendarLabels={done:"Concluído",pending:"Previsto hoje",missed:"Perdido",planned:"Planejado",rest:"Descanso",unscheduled:"Sem agenda"};
+const shortDate=day=>day.slice(8)+"/"+day.slice(5,7);
+const utcDate=day=>new Date(day+"T12:00:00Z");
+function calendarView() {
+  const selected=calendarDay??today;
+  const {days}=trainingCalendar(state,selected,calendarPeriod,today);
+  const month=calendarPeriod==="month", first=days[0].day, last=days.at(-1).day;
+  const title=month?new Intl.DateTimeFormat("pt-BR",{month:"long",year:"numeric",timeZone:"UTC"}).format(utcDate(first)):
+    shortDate(first)+" a "+shortDate(last)+" de "+last.slice(0,4);
+  const selectedDay=days.find(item=>item.day===selected);
+  const sessions=state.workouts.filter(workout=>workout.day===selected);
+  return `<section class="panel training-calendar" aria-labelledby="calendar-heading">
+    <div class="spread"><h2 class="panel-title" id="calendar-heading">Calendário de treinos</h2>
+      <div class="tabs" role="group" aria-label="Período"><button type="button" data-calendar-period="week" aria-pressed="${!month}">Semana</button><button type="button" data-calendar-period="month" aria-pressed="${month}">Mês</button></div>
+    </div>
+    <div class="spread calendar-controls"><button type="button" class="btn" data-calendar-shift="-1" aria-label="${month?"Mês anterior":"Semana anterior"}">←</button>
+      <strong>${title}</strong><button type="button" class="btn" data-calendar-shift="1" aria-label="${month?"Próximo mês":"Próxima semana"}">→</button></div>
+    <div class="calendar-grid">
+      ${weekdays.map(([label,name])=>`<span class="calendar-weekday" title="${name}">${label}</span>`).join("")}
+      ${Array.from({length:weekdayOf(first)-1},()=>'<span aria-hidden="true"></span>').join("")}
+      ${days.map(({day,status})=>`<button type="button" class="calendar-day" data-calendar-day="${day}" data-status="${status}" ${day===today?'aria-current="date"':""} aria-pressed="${day===selected}" aria-label="${day.split("-").reverse().join("/")} · ${calendarLabels[status]}"><strong>${Number(day.slice(8))}</strong><small>${calendarLabels[status]}</small></button>`).join("")}
+    </div>
+    <ul class="calendar-legend" aria-label="Legenda">${Object.entries(calendarLabels).map(([key,label])=>`<li data-status="${key}">${label}</li>`).join("")}</ul>
+    <div class="calendar-detail"><h3>${shortDate(selected)} · ${calendarLabels[selectedDay.status]}</h3>
+      ${sessions.length?`<ul>${sessions.map(workout=>`<li>${esc(workout.routineTitle??"Treino avulso")} · ${exerciseCount(workout.exercises.length)} · ${clock(workout.active)} ativo</li>`).join("")}</ul>`:empty("Nenhuma sessão registrada para o dia.")}
+      ${btn("Editar dias de treino","","schedule")}
+    </div>
   </section>`;
 }
 
@@ -382,28 +518,32 @@ function workoutPage() {
   for(const w of state.workouts) for(const e of w.exercises) {
     const key=e.name.toLocaleLowerCase("pt-BR");
     const prev=records.get(key)??{name:e.name,load:null,reps:null,seconds:null};
-    for(const metric of ["load","reps","seconds"]) if(e[metric]!==null && (prev[metric]===null||e[metric]>prev[metric])) prev[metric]=e[metric];
+    for(const metric of ["load","reps","seconds"]) if(e[metric]!=null && (prev[metric]===null||e[metric]>prev[metric])) prev[metric]=e[metric];
     records.set(key,prev);
   }
   const tabs=`<div class="spread training-bar"><div class="tabs training-tabs" role="group" aria-label="Aba de treinos">
-    <button data-training-tab="routine" aria-pressed="${trainingView==="routine"}">Minha ficha</button><button data-training-tab="program" aria-pressed="${trainingView==="program"}">Sugestões personalizadas</button>
-  </div>${go("Sequência","flame","evolucao","text-link")}</div>`;
-  const header=heading("Treinos","Planeje a semana e registre suas sessões.")+tabs;
+    <button data-training-tab="routine" aria-pressed="${trainingView==="routine"}">Minha ficha</button><button data-training-tab="program" aria-pressed="${trainingView==="program"}">Sugestões personalizadas</button><button data-training-tab="calendar" aria-pressed="${trainingView==="calendar"}">Calendário</button>
+  </div>${go("Sequência","sword","evolucao","text-link")}</div>`;
+  const header=heading("Treinos","Planeje a semana e registre suas sessões.",
+    s&&trainingView!=="routine"?btn("Voltar à sessão","clock","open-session","primary"):"")+tabs;
   if(trainingView==="program") return header+trainingProgram();
+  if(trainingView==="calendar") return header+calendarView();
+  const extraExercises=s?.exercises.filter(exercise=>exercise.planIndex===undefined)??[];
   return header+routinePanel()+`
   <div class="layout"><section class="panel" id="workout-session" tabindex="-1">${panelTitle("Sessão de treino",s?(s.running?"Em andamento":"Em descanso"):"Pronto para começar")}
     <div class="timer" id="timer">00:00:00</div><p class="details" id="times">Treino ativo 00:00:00 · Descanso 00:00:00</p>
+    ${s?.restUntil?'<p class="rest-countdown" id="rest-countdown"></p>':""}
     <div class="actions">${s?btn(s.running?"Pausar":"Retomar",s.running?"clock":"play",s.running?"pause":"resume","primary")+btn("Adicionar exercício","plus","exercise")+btn("Finalizar","check","finish")+btn("Descartar","","discard","plain"):btn(state.routines?.[selectedRoutineDay()]?"Iniciar treino avulso":"Iniciar treino","play","start","primary")}</div>
     ${sessionPlan(s)}
-    ${s?.exercises.length?`<div class="rows">${s.exercises.map(x=>`<div class="row"><div class="row-content"><strong>${esc(x.name)}</strong><small>${exerciseText(x)}</small></div></div>`).join("")}</div>`:""}
+    ${extraExercises.length?`<div class="rows">${extraExercises.map(x=>`<div class="row">${exerciseThumb(x)}<div class="row-content"><strong>${esc(x.name)}</strong><small>${exerciseText(x)}</small></div></div>`).join("")}</div>`:""}
     <p class="hint">A sessão vale XP com pelo menos 5 minutos de treino ativo e um exercício registrado. Use a pausa para contar o descanso.</p>
   </section><section class="panel">${panelTitle("Recordes pessoais")}<div class="rows">${records.size?[...records.values()].map(x=>`<div class="row"><div class="row-content"><strong>${esc(x.name)}</strong><small>${[x.load!==null?"Maior carga "+nf(x.load)+" kg":"",x.reps!==null?"Mais repetições "+x.reps:"",x.seconds!==null?"Maior duração "+clock(x.seconds):""].filter(Boolean).join(" · ")}</small></div></div>`).join(""):empty("Seus recordes aparecem após a primeira sessão.")}</div></section></div>
-  <section class="panel below">${panelTitle("Histórico de treinos","As estimativas excluem o gasto em repouso.")}<div class="rows">${state.workouts.length?state.workouts.map(w=>`<details class="training-record"><summary>${timeDate(w.at)}${w.routineTitle?" · "+esc(w.routineTitle):""} · ${exerciseCount(w.exercises.length)} · ${clock(w.active+w.rest)} total</summary><p class="details">Ativo ${clock(w.active)} · Descanso ${clock(w.rest)}</p>${w.energy?`<p class="details">Gasto ativo estimado ≈ ${w.energy[0]}–${w.energy[1]} kcal. A faixa reflete a variação de intensidade e o gasto individual pode ficar fora dela.</p>`:""}<ul>${w.exercises.map(e=>`<li>${esc(e.name)} · ${exerciseText(e)}</li>`).join("")}</ul></details>`).join(""):empty("Nenhuma sessão concluída.")}</div></section>`;
+  <section class="panel below">${panelTitle("Histórico de treinos","As estimativas excluem o gasto em repouso.")}<div class="rows">${state.workouts.length?state.workouts.map(w=>`<details class="training-record"><summary>${timeDate(w.at)}${w.routineTitle?" · "+esc(w.routineTitle):""} · ${exerciseCount(w.exercises.length)} · ${clock(w.active+w.rest)} total</summary><p class="details">Ativo ${clock(w.active)} · Descanso ${clock(w.rest)}</p>${w.energy?`<p class="details">Gasto ativo estimado ≈ ${w.energy[0]}–${w.energy[1]} kcal. A faixa reflete a variação de intensidade e o gasto individual pode ficar fora dela.</p>`:""}<ul>${w.exercises.map(e=>`<li>${esc(e.name)} · ${exerciseText(e)}${seriesList(e)}</li>`).join("")}</ul></details>`).join(""):empty("Nenhuma sessão concluída.")}</div></section>`;
 }
 const questCategories={
-  all:"Todas as categorias",daily:"Diárias",weekly:"Semanais",evolution:"Evolução",food:"Alimentação",explore:"Exploração",special:"Especiais",recovery:"Recuperação",long:"Longa duração"
+  all:"Todas as categorias",daily:"Diárias",weekly:"Semanais",boss:"Chefe semanal",evolution:"Evolução",food:"Alimentação",explore:"Exploração",special:"Especiais",recovery:"Recuperação",long:"Longa duração"
 };
-const questStatuses={available:"Disponível",progress:"Em andamento",done:"Concluída"};
+const questStatuses={available:"Disponível",progress:"Em andamento",done:"Concluída",expired:"Expirada"};
 function missionStatus(m) {
   if(m.status) return m.status;
   if(state.history.some(item=>item.key===m.key)) return "done";
@@ -411,11 +551,11 @@ function missionStatus(m) {
 }
 function missionQuest(m) {
   const status=missionStatus(m);
-  return `<article class="quest-row" data-status="${status}">
+  return `<article class="quest-row ${m.category==="boss"?"boss-feature":""}" data-status="${status}" data-difficulty="${m.difficulty}">
     ${tile(status==="done"?"check":m.icon,m.tone)}
     <div class="quest-content"><h3>${m.name}</h3><p>${m.description}</p>
       ${progress(m.value,m.total,m.name,m.tone)}
-      <div class="spread"><small>${m.value}/${m.total} · ${questStatuses[status]}</small>${m.title?`<small>Título · ${m.title}</small>`:""}</div>
+      <div class="spread"><small>${questCategories[m.category]} · ${m.value}/${m.total} · ${questStatuses[status]}${m.endDay?" · até "+shortDate(m.endDay):""}</small>${m.title?`<small>Título · ${m.title}</small>`:""}</div>
     </div>
     <div class="quest-reward"><strong>+${m.xp} XP</strong><small class="quest-difficulty">${m.difficulty}</small></div>
   </article>`;
@@ -430,15 +570,15 @@ function challengeControls(missions) {
 function missionsPage() {
   const legacy=[...missionList(state,today).map(m=>({...m,category:m.icon==="moon"?"recovery":m.icon==="apple"?"food":"daily",difficulty:"Fácil"})),
     ...missionList(state,today,true).map(m=>({...m,category:"weekly",difficulty:"Médio"}))];
-  const all=[...legacy,...questList(state,today)];
+  const all=[...legacy,...questList(state,today)].sort((a,b)=>Number(b.category==="boss")-Number(a.category==="boss"));
   const filtered=all.filter(m=>(missionCategory==="all"||m.category===missionCategory)&&(questFilter==="all"||missionStatus(m)===questFilter));
   const loggedWater=state.hydration?.includes(today);
-  return heading("Missões","Ganhe XP com objetivos de treino, alimentação e recuperação.",
+  return heading("Livro de missões","Ganhe XP com objetivos de treino, alimentação e recuperação.",
     (loggedWater?'<span class="challenge-state">Hidratação registrada</span>':btn("Registrar hidratação","drop","hydrate"))+
     btn("Registrar recuperação","moon","rest","primary"))+`
   <section class="panel">
     <div class="spread quest-filters">
-      <div class="tabs quest-status" role="group" aria-label="Estado da missão">${[["all","Todas"],["available","Disponíveis"],["progress","Em andamento"],["done","Concluídas"]].map(([key,label])=>`<button type="button" data-quest-filter="${key}" aria-pressed="${key===questFilter}">${label}</button>`).join("")}</div>
+      <div class="tabs quest-status" role="group" aria-label="Estado da missão">${[["all","Todas"],["available","Disponíveis"],["progress","Em andamento"],["done","Concluídas"],["expired","Expiradas"]].map(([key,label])=>`<button type="button" data-quest-filter="${key}" aria-pressed="${key===questFilter}">${label}</button>`).join("")}</div>
       ${select("Categoria","questCategory",Object.entries(questCategories),missionCategory)}
     </div>
     ${missionCategory==="special"||missionCategory==="all"?`<details class="quest-challenges" ${missionCategory==="special"?"open":""}>
@@ -481,6 +621,7 @@ function gearCard(item,level,equipment) {
     <div class="gear-art">${itemArt(item)}</div>
     <div class="gear-meta"><span data-rarity="${rarity}">${item.rarity}</span><span>${status}</span></div>
     <h3 class="gear-name">${item.name}</h3>
+    ${item.description?`<p class="hint">${item.description}</p>`:""}
     ${locked||equipped&&isDefault?`<span class="gear-state">${locked?"Desbloqueie ao subir de nível":"Item inicial"}</span>`:`<button type="button" class="btn gear-button" data-action="gear" data-slot="${item.slot}" data-gear="${equipped?"":item.id}" aria-label="${action} ${item.name}">${action}</button>`}
   </article>`;
 }
@@ -491,7 +632,7 @@ function wardrobePage() {
   const count=unlockedCosmetics(player.level).length;
   const visible=gearFilter==="all"?cosmetics:cosmetics.filter(item=>item.slot===gearFilter);
   const filters=[["all","Todos"],...Object.entries(slots)];
-  return heading("Armário","Equipe os itens que você desbloqueia com XP.")+`
+  return heading("Inventário","Equipe os itens que você desbloqueia com XP.",go("Visitar a Forja","anvil","forja"))+`
     <div class="wardrobe-layout">
       <section class="avatar-console panel">
         ${panelTitle(esc(state.profile.name),"Nível "+player.level+" · "+player.rank)}
@@ -509,11 +650,39 @@ function wardrobePage() {
     </div>`;
 }
 
+function forgePage() {
+  const balance=walletBalance(state), {stage}=trainingStatus(state,today);
+  return heading("Forja","Use as moedas da guilda para personalizar sua espada.",go("Ver inventário","shirt","armario"))+`<div class="forge-layout">
+    <section class="panel forge-wallet">
+      ${panelTitle("Bolsa da guilda")}
+      <p class="wallet-balance">${icon("coin")} <strong>${nf(balance)}</strong> moedas</p>
+      <p class="hint">As recompensas de XP também rendem moedas virtuais.</p>
+      ${swordDisplay(stage)}
+      <h3>Transações recentes</h3>
+      ${state.coinHistory?.length?`<ul class="forge-ledger">${state.coinHistory.slice(0,12).map(entry=>`<li><div><strong>${esc(entry.label)}</strong><small>${timeDate(entry.at)}</small></div><span>${entry.amount>0?"+":""}${nf(entry.amount)}</span></li>`).join("")}</ul>`:empty("Nenhuma transação registrada.")}
+    </section>
+    <section aria-labelledby="forge-catalog">
+      <h2 class="panel-title" id="forge-catalog">Oficina da espada</h2>
+      <div class="gear-grid">${shopItems.map(item=>{
+        const owned=state.forgeOwned?.includes(item.id), equipped=state.forgeEquipped?.[item.slot]===item.id, affordable=balance>=item.cost;
+        const action=owned?(equipped?"Retirar":"Equipar"):affordable?`Comprar por ${item.cost} moedas`:`${item.cost} moedas necessárias`;
+        const preview=item.slot==="sword"?{sword:item.style,aura:""}:{sword:"steel",aura:item.style};
+        return `<article class="gear-card ${equipped?"equipped":""}" data-forge-item="${item.id}">
+          <div class="gear-art">${swordDisplay(stage,preview)}</div>
+          <div class="gear-meta"><span data-rarity="${item.rarity==="Rara"?"rare":"epic"}">${item.rarity}</span><span>${equipped?"Equipado":owned?"Na coleção":item.slot==="sword"?"Lâmina":"Aura"}</span></div>
+          <h3 class="gear-name">${item.name}</h3><p class="hint">${item.description}</p>
+          <button type="button" class="btn gear-button" data-action="${owned?"forge-equip":"forge-buy"}" data-item="${equipped?"":item.id}" data-slot="${item.slot}" aria-label="${action} · ${item.name}" ${!owned&&!affordable?"disabled":""}>${action}</button>
+        </article>`;
+      }).join("")}</div>
+    </section>
+  </div>`;
+}
+
 function onboarding() {
   const importOption=legacyReady
     ? btn("Vincular diário do ChatGPT","","link")
     : '<a class="btn" href="/signin-with-chatgpt?return_to=/%23perfil" target="_top">Conectar diário anterior</a>';
-  return heading("Criar personagem","Escolha a aparência inicial. Você pode mudá-la no armário.")+`
+  return heading("Criar personagem","Escolha a aparência inicial. Você pode mudá-la no inventário.")+`
     <div class="creator-layout">
       <section class="avatar-console panel" aria-label="Prévia do personagem">${avatarStage(true)}</section>
       <section class="creator-form panel">
@@ -545,9 +714,9 @@ function profilePage() {
 }
 
 
-const views={inicio:dashboard,alimentacao:foodPage,treinos:workoutPage,armario:wardrobePage,evolucao:progressionPage,missoes:missionsPage,conquistas:achievementsPage,recompensas:rewardsPage,perfil:profilePage};
+const views={inicio:dashboard,alimentacao:foodPage,treinos:workoutPage,armario:wardrobePage,forja:forgePage,evolucao:progressionPage,missoes:missionsPage,conquistas:achievementsPage,recompensas:rewardsPage,perfil:profilePage};
 function render() {
-  today=dayKey(Date.now());
+  today=dayKey(Date.now(),state.timeZone);
   nav();
   main.innerHTML=account && demo ? onboarding() : views[page]();
   paintSprites(main);
@@ -572,6 +741,11 @@ function tick() {
   const {active,rest}=duration(state.session,Date.now());
   timer.textContent=clock(active+rest);
   document.querySelector("#times").textContent=`Treino ativo ${clock(active)} · Descanso ${clock(rest)}`;
+  const countdown=document.querySelector("#rest-countdown");
+  if(countdown) {
+    const remaining=Math.max(0,Math.ceil((state.session.restUntil-Date.now())/1000));
+    countdown.textContent=remaining?`Descanso recomendado · ${clock(remaining)}`:"Descanso concluído. Retome quando estiver pronto.";
+  }
 }
 function notice(message, level=false) {
   const toast=document.querySelector("#toast");
@@ -638,17 +812,31 @@ function removeRoutine() {
     ${submit("Remover treino")}
   </form>`);
 }
-function exerciseForm(planIndex) {
-  const planned=state.session?.routine?.exercises[planIndex];
-  if(planIndex!==undefined&&!planned) return;
-  modal(planned?"Registrar exercício":"Adicionar exercício",`<form data-form="exercise"><p class="hint">Preencha séries e repetições ou informe a duração do exercício. A carga é opcional.</p><div class="field-grid">
-    ${planned?`<input type="hidden" name="planIndex" value="${planIndex}">`:""}
-    ${input("Exercício","name",`required maxlength="75" value="${esc(planned?.name)}" ${planned?"readonly":""}`)}
-    ${input("Séries","sets",`type="number" min="1" max="100" value="${planned?.reps==null?"":planned.sets}"`)}
-    ${input("Repetições por série","reps",`type="number" min="1" max="1000" value="${planned?.reps??""}"`)}
+function exerciseForm() {
+  modal("Adicionar exercício",`<form data-form="exercise"><p class="hint">Preencha séries e repetições ou informe a duração do exercício. A carga é opcional.</p><div class="field-grid">
+    ${input("Exercício","name",'required maxlength="75"')}
+    ${input("Séries","sets",'type="number" min="1" max="100"')}
+    ${input("Repetições por série","reps",'type="number" min="1" max="1000"')}
     ${input("Carga (kg)","load",'type="number" min="0" max="2000" step=".1"')}
-    ${input("Duração (segundos)","seconds",`type="number" min="1" max="21600" value="${planned?.seconds??""}"`)}
+    ${input("Duração (segundos)","seconds",'type="number" min="1" max="21600"')}
     </div>${submit("Adicionar à sessão")}</form>`);
+}
+function plannedSetForm(planIndex) {
+  const session=state.session;
+  const exercise=session?.routine?.exercises[planIndex];
+  if(!exercise) return;
+  const sets=session.exercises.find(item=>item.planIndex===planIndex)?.series??[];
+  const last=sets.at(-1);
+  const suggestedSeconds=exercise.seconds?Math.ceil(exercise.seconds/(exercise.sets??1)):"";
+  modal("Registrar série",`<form data-form="log-set">
+    <p class="hint">${esc(exercise.name)} · Série ${sets.length+1}. Registre o que você fez.</p>
+    <input type="hidden" name="planIndex" value="${planIndex}"><div class="field-grid">
+    ${input("Repetições","reps",`type="number" min="1" max="1000" value="${last?.reps??exercise.reps??""}"`)}
+    ${input("Carga (kg, opcional)","load",`type="number" min="0" max="2000" step=".1" value="${last?.load??""}"`)}
+    ${input("Duração (segundos)","seconds",`type="number" min="1" max="21600" value="${last?.seconds??suggestedSeconds}"`)}
+    </div>${exercise.restSeconds?`<label class="check-field"><input type="checkbox" name="startRest" ${session.running?"checked":""}> Iniciar descanso recomendado de ${exercise.restSeconds} s</label>`:""}
+    <p class="routine-edit-error" data-routine-error role="alert"></p>
+    ${submit("Salvar série")}</form>`);
 }
 function finishForm() {
   if (!state.session?.exercises.length) {
@@ -697,6 +885,8 @@ async function load({quiet=true}={}) {
       programDraft=null;
       trainingView="routine";
       routineDay=null;
+      calendarDay=null;
+      exerciseMetric="";
     }
     legacyReady=data.legacyReady===true;
     if(data.player) {
@@ -777,7 +967,7 @@ async function mutate(kind, payload={}, source) {
     if(kind==="program-save") {
       programDraft=null;
       trainingView="routine";
-      routineDay=payload.config.days.includes(weekdayOf(today))?weekdayOf(today):payload.config.days[0];
+      routineDay=payload.startDay??(payload.config.days.includes(weekdayOf(today))?weekdayOf(today):payload.config.days[0]);
     }
     const gained=state.xp-before.xp;
     const previousLevel=levelInfo(before.xp).level;
@@ -786,8 +976,9 @@ async function mutate(kind, payload={}, source) {
     const newItems=raised?unlockedCosmetics(currentLevel).filter(item=>item.level>previousLevel):[];
     const newMission=state.history.find(x=>x.label.startsWith("Missão")&&!before.history.some(old=>old.key===x.key));
     const newBadge=badges.find(x=>state.unlocked[x.id]&&!before.unlocked[x.id]);
-    const flame=kind==="finish"?trainingStatus(state,today).stage:null;
-    const evolved=flame&&flame.threshold>trainingStatus(before,today).stage.threshold;
+    const currentDay=dayKey(Date.now(),state.timeZone);
+    const flame=kind==="finish"?trainingStatus(state,currentDay).stage:null;
+    const evolved=flame&&flame.threshold>trainingStatus(before,currentDay).stage.threshold;
     if(gained>0||newBadge) unread=true;
     if(dialog.open) dialog.close();
     render();
@@ -796,14 +987,16 @@ async function mutate(kind, payload={}, source) {
       scheduleForm();
     }
     else if(newItems.length) showUnlock(currentLevel,newItems);
-    else if(evolved) notice("Seu halter evoluiu para "+flame.name+"!"+(gained>0?" +"+gained+" XP":""),true);
+    else if(evolved) notice("Sua espada evoluiu para "+flame.name+"!"+(gained>0?" +"+gained+" XP":""),true);
     else if(raised) notice(`Você subiu para o nível ${levelInfo(state.xp).level}! +${gained} XP${newMission?" · "+newMission.label:""}`,true);
     else if(newMission||newBadge||gained>0) notice([gained>0?"+"+gained+" XP":"",newMission?.label,newBadge?.name].filter(Boolean).join(" · "));
-    else notice(({equip:payload.item?"Item equipado":"Equipamento atualizado",appearance:"Aparência atualizada",food:"Refeição registrada",start:"Cronômetro iniciado",pause:"Descanso iniciado",resume:"Treino retomado",finish:"Sessão salva",exercise:"Exercício adicionado",discard:"Sessão descartada",rest:"Recuperação registrada",profile:"Perfil atualizado","routine-save":"Treino salvo na rotina","routine-delete":"Treino removido da rotina","program-save":"Ficha semanal salva","program-alternative":"Exercício substituído","schedule":"Dias de treino salvos",hydrate:"Hidratação registrada","flame-style":"Visual do halter equipado","challenge-enroll":"Desafio iniciado"})[kind]||"Registro salvo");
-    if(kind==="start" && payload.day!==undefined) {
+    else notice(({equip:payload.item?"Item equipado":"Equipamento atualizado",appearance:"Aparência atualizada",food:"Refeição registrada",start:"Cronômetro iniciado",pause:"Descanso iniciado",resume:"Treino retomado",finish:"Sessão salva",exercise:"Exercício adicionado",discard:"Sessão descartada",rest:"Recuperação registrada",profile:"Perfil atualizado","routine-save":"Treino salvo na rotina","routine-delete":"Treino removido da rotina","program-save":payload.startDay?"Ficha salva e treino iniciado":"Ficha semanal salva","program-alternative":"Exercício substituído","session-alternative":"Exercício substituído","log-set":"Série registrada","remove-set":"Série removida","schedule":"Dias de treino salvos",hydrate:"Hidratação registrada","flame-style":"Visual da espada equipado","challenge-enroll":"Desafio iniciado","forge-buy":"Item adicionado à coleção","forge-equip":payload.item?"Item equipado":"Item retirado","measure":"Medidas registradas"})[kind]||"Registro salvo");
+    if((kind==="start" && payload.day!==undefined) || (kind==="program-save" && payload.startDay)) {
       main.querySelector("#workout-session")?.focus();
     } else if(kind==="program-save" || kind==="program-alternative" || kind==="routine-save" || kind==="routine-delete") {
       main.querySelector('[data-routine-day="'+selectedRoutineDay()+'"]')?.focus();
+    } else if(["log-set","remove-set","session-alternative"].includes(kind)) {
+      main.querySelector('[data-action="log-planned-set"][data-plan-index="'+(payload.planIndex??payload.index)+'"]')?.focus();
     } else if(kind==="appearance") {
       const editor=main.querySelector(".appearance-editor");
       if(editor) {
@@ -813,6 +1006,9 @@ async function mutate(kind, payload={}, source) {
     } else if(kind==="equip" && source?.closest("[data-cosmetic]")) {
       const item=source.closest("[data-cosmetic]").dataset.cosmetic;
       main.querySelector('[data-cosmetic="'+item+'"] button')?.focus();
+    } else if(kind.startsWith("forge-") && source?.closest("[data-forge-item]")) {
+      const item=source.closest("[data-forge-item]").dataset.forgeItem;
+      main.querySelector('[data-forge-item="'+item+'"] button')?.focus();
     }
   } catch(error) {
     const message=error.message || "Não foi possível salvar.";
@@ -823,7 +1019,7 @@ async function mutate(kind, payload={}, source) {
 }
 function showUnlock(level,items) {
   const cards=items.map(item=>`<div class="unlock-item">${itemArt(item)}<div><strong>${item.name}</strong><small>${item.rarity}</small></div></div>`).join("");
-  modal("Nível "+level+" alcançado",`<div class="unlock-items">${cards}</div><div class="actions">${btn("Ver no armário","shirt","open-wardrobe","primary")}${btn("Continuar","","close","plain")}</div>`);
+  modal("Nível "+level+" alcançado",`<div class="unlock-items">${cards}</div><div class="actions">${btn("Ver no inventário","shirt","open-wardrobe","primary")}${btn("Continuar","","close","plain")}</div>`);
 }
 function closeMenu() {
   document.querySelector(".sidebar").classList.remove("open");
@@ -861,6 +1057,21 @@ document.addEventListener("click",event=>{
     routineDay=Number(element.dataset.routineDay);
     render();
     main.querySelector('[data-routine-day="'+routineDay+'"]')?.focus();
+  } else if(element.dataset.calendarPeriod || element.dataset.calendarDay || element.dataset.calendarShift) {
+    if(element.dataset.calendarPeriod) calendarPeriod=element.dataset.calendarPeriod;
+    if(element.dataset.calendarDay) calendarDay=element.dataset.calendarDay;
+    const direction=Number(element.dataset.calendarShift);
+    if(direction) {
+      const day=calendarDay??today;
+      if(calendarPeriod==="month") {
+        const date=utcDate(day.slice(0,7)+"-01");
+        date.setUTCMonth(date.getUTCMonth()+direction);
+        calendarDay=date.toISOString().slice(0,10);
+      } else calendarDay=shift(day,7*direction);
+    }
+    const selector=["calendar-period","calendar-day","calendar-shift"].find(key=>element.hasAttribute("data-"+key));
+    render();
+    main.querySelector('[data-'+selector+'="'+element.getAttribute("data-"+selector)+'"]')?.focus();
   } else if(element.dataset.questFilter) {
     questFilter=element.dataset.questFilter;
     render();
@@ -871,9 +1082,27 @@ document.addEventListener("click",event=>{
   } else if(element.dataset.action) {
     const command=element.dataset.action;
     if(command==="food") foodForm();
-    else if(command==="exercise") exerciseForm(element.dataset.planIndex===undefined?undefined:Number(element.dataset.planIndex));
+    else if(command==="exercise-guide") showExerciseGuide(element.dataset.exerciseId);
+    else if(command==="exercise") exerciseForm();
+    else if(command==="log-planned-set") plannedSetForm(Number(element.dataset.planIndex));
+    else if(command==="remove-planned-set") mutate("remove-set",{planIndex:Number(element.dataset.planIndex),setId:element.dataset.setId},element);
+    else if(command==="forge-buy") mutate(command,{item:element.dataset.item},element);
+    else if(command==="forge-equip") mutate(command,{item:element.dataset.item,slot:element.dataset.slot},element);
     else if(command==="routine-edit") routineEditor();
     else if(command==="schedule") scheduleForm();
+    else if(command==="open-calendar") {
+      trainingView="calendar";
+      location.hash="#treinos";
+    }
+    else if(command==="open-session") {
+      trainingView="routine";
+      if(page==="treinos") {
+        render();
+        const session=document.querySelector("#workout-session");
+        session?.focus();
+        session?.scrollIntoView({block:"start"});
+      } else location.hash="#treinos";
+    }
     else if(command==="challenge-enroll") mutate(command,{duration:Number(element.dataset.duration)},element);
     else if(command==="routine-suggest") {
       trainingView="program";
@@ -927,7 +1156,8 @@ document.addEventListener("submit",event=>{
     return;
   }
   if(kind==="program-preview") {
-    const config={goal:data.goal,level:data.level,equipment:data.equipment,minutes:Number(data.minutes),days:chosenDays(form),groups:valuesOf(form,"groups"),limits:valuesOf(form,"limits"),prefer:data.prefer.trim(),avoid:data.avoid.trim()};
+    const config={goal:data.goal,level:data.level,equipment:data.equipment,minutes:Number(data.minutes),days:chosenDays(form),groups:valuesOf(form,"groups"),limits:valuesOf(form,"limits"),prefer:data.prefer.trim(),avoid:data.avoid.trim(),
+      ...(data.filterEquipment==="on"?{availableEquipment:valuesOf(form,"availableEquipment")}:{})};
     try {
       programDraft={config,plan:generateProgram(config)};
       render();
@@ -936,11 +1166,12 @@ document.addEventListener("submit",event=>{
     return;
   }
   if(kind==="program-save" && programDraft) {
-    mutate(kind,{config:programDraft.config,syncSchedule:data.syncSchedule==="on",replace:data.replace==="on"},form);
+    const startDay=Number(event.submitter?.value);
+    mutate(kind,{config:programDraft.config,syncSchedule:data.syncSchedule==="on",replace:data.replace==="on",...(startDay?{startDay}:{})},form);
     return;
   }
-  if(kind==="program-alternative") {
-    mutate(kind,{day:Number(data.day),index:Number(data.index),name:data.name},form);
+  if(kind==="program-alternative" || kind==="session-alternative") {
+    mutate(kind,{...(data.day?{day:Number(data.day)}:{}),index:Number(data.index),name:data.name},form);
     return;
   }
   if(kind==="routine-save") {
@@ -951,9 +1182,13 @@ document.addEventListener("submit",event=>{
     mutate(kind,{day:Number(data.day),title:data.title,exercises},form);
     return;
   }
+  if(kind==="enroll") data.timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   if(kind==="schedule") data.days=chosenDays(form);
   if(kind==="routine-delete") data.day=Number(data.day);
-  if(kind==="exercise" && data.planIndex!==undefined) data.planIndex=Number(data.planIndex);
+  if(kind==="log-set") {
+    data.planIndex=Number(data.planIndex);
+    data.startRest=data.startRest==="on";
+  }
   if(kind==="food") data.estimated=data.estimated==="on";
   if(form.matches("[data-appearance-form]")) {
     data.appearance=appearanceFrom(form);
@@ -961,11 +1196,29 @@ document.addEventListener("submit",event=>{
   }
   mutate(kind,data,form);
 });
+document.addEventListener("error",event=>{
+  const image=event.target;
+  if(!(image instanceof HTMLImageElement)||!image.closest(".exercise-media")) return;
+  const frame=image.closest(".exercise-media");
+  frame.classList.add("is-missing");
+  image.replaceWith(document.createTextNode("Imagem indisponível"));
+},true);
 document.addEventListener("change",event=>{
+  const program=event.target.closest(".program-config");
+  if(program&&event.target.name==="days") {
+    program.querySelector("[data-day-count]").textContent=chosenDays(program).length+" dia(s) selecionado(s)";
+  }
+  if(program&&event.target.name==="availableEquipment") program.elements.filterEquipment.checked=true;
   if(event.target.name==="questCategory") {
     missionCategory=event.target.value;
     render();
     main.querySelector('select[name="questCategory"]')?.focus();
+    return;
+  }
+  if(event.target.name==="exerciseMetric") {
+    exerciseMetric=event.target.value;
+    render();
+    main.querySelector('select[name="exerciseMetric"]')?.focus();
     return;
   }
   const form=event.target.closest("[data-appearance-form]");
@@ -992,6 +1245,6 @@ document.querySelectorAll("[data-icon]").forEach(node=>node.innerHTML=icon(node.
 render();
 load();
 setInterval(()=>{
-  if(dayKey(Date.now())!==today && !dialog.open && !main.contains(document.activeElement)) render();
+  if(dayKey(Date.now(),state.timeZone)!==today && !dialog.open && !main.contains(document.activeElement)) render();
   else tick();
 },1000);

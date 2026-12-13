@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { generateProgram, programOptions } from "./web/program.js";
+import { equipmentLabels, exerciseById, exerciseByName, exerciseCatalog } from "./web/exercises.js";
 
 const base = { goal: "hypertrophy", level: "intermediate", equipment: "gym", days: [1, 3, 5], minutes: 45 };
 const exerciseNames = plan => plan.days.flatMap(day => day.exercises
@@ -82,4 +84,47 @@ test("rejeita dias duplicados, tempo fora do intervalo e seleções inválidas",
   assert.throws(() => generateProgram({ ...base, equipment: "inexistente" }), /equipamento/);
   assert.throws(() => generateProgram({ ...base, limits: ["inexistente"] }), /movimentos/);
   assert.throws(() => generateProgram({ ...base, equipment: "home", limits: Object.keys(programOptions.limits) }), /poucos movimentos compatíveis/);
+});
+
+test("referencia somente exercícios e alternativas disponíveis no inventário informado", () => {
+  const availableEquipment = ["wall", "chair"];
+  const plan = generateProgram({ ...base, equipment: "gym", level: "beginner", availableEquipment });
+  for (const day of plan.days) for (const item of day.exercises) {
+    const exercise = exerciseById(item.id);
+    assert.equal(exercise.name, item.name);
+    assert.ok(exercise.equipmentIds.every(id => availableEquipment.includes(id)));
+    for (const option of item.alternatives) {
+      const replacement = exerciseById(option.id);
+      assert.equal(replacement.family, exercise.family);
+      assert.equal(replacement.format, exercise.format);
+      assert.ok(replacement.equipmentIds.every(id => availableEquipment.includes(id)));
+    }
+  }
+});
+
+test("mantém referências estáveis, mídia licenciada e ausência de mídia nos demais exercícios", () => {
+  assert.equal(new Set(exerciseCatalog.map(entry => entry.id)).size, exerciseCatalog.length);
+  assert.equal(exerciseByName("REMADA BAIXA NO CABO").id, "remada-baixa-no-cabo");
+  assert.deepEqual(exerciseById("rosca-com-autorresistencia").media.images, []);
+  assert.match(exerciseById("flexao-na-parede").media.images[0].source, /Wallpushup-CDC/);
+  assert.match(exerciseById("leg-press").media.video.source, /exercise\/371\/view-base/);
+  const files = new Set();
+  for (const entry of exerciseCatalog) {
+    assert.ok(entry.steps.length >= 3 && entry.mistakes.length >= 2 && entry.safety);
+    assert.ok(entry.equipmentIds.every(id => Object.hasOwn(equipmentLabels, id)));
+    const media = [...entry.media.images, ...(entry.media.video ? [entry.media.video] : [])];
+    for (const asset of media) {
+      assert.ok(asset.path.startsWith("/media/" + entry.id));
+      assert.ok(!files.has(asset.path));
+      files.add(asset.path);
+      assert.ok(asset.author && asset.license && asset.changes && asset.alt);
+      assert.match(asset.source, /^https:\/\//);
+      assert.match(asset.licenseUrl, /^https:\/\//);
+      assert.ok(asset.width > 0 && asset.height > 0);
+      const image = asset.path.endsWith(".webp");
+      const bytes = readFileSync(new URL("./web" + asset.path, import.meta.url));
+      assert.equal(bytes.subarray(image ? 8 : 4, image ? 12 : 8).toString(), image ? "WEBP" : "ftyp");
+    }
+  }
+  assert.ok(files.size >= 30);
 });

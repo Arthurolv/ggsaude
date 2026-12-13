@@ -12,6 +12,23 @@ function json(data, status=200) {
   return Response.json(data,{status,headers:security});
 }
 
+function mediaResponse(request,type,encoded) {
+  const bytes=Uint8Array.from(atob(encoded),character=>character.charCodeAt(0));
+  const headers={
+    ...security,"Content-Type":type,"Cache-Control":"public, max-age=86400",
+    "Content-Length":String(bytes.length),"Accept-Ranges":"bytes"
+  };
+  if(request.method==="HEAD") return new Response(null,{headers});
+  const range=request.headers.get("Range")?.match(/^bytes=(\d*)-(\d*)$/);
+  if(!range||(!range[1]&&!range[2])) return new Response(bytes,{headers});
+  const start=range[1]?Number(range[1]):Math.max(0,bytes.length-Number(range[2]));
+  const end=Math.min(bytes.length-1,range[1]&&range[2]?Number(range[2]):bytes.length-1);
+  if(start>end) return new Response(null,{status:416,headers:{...headers,"Content-Length":"0","Content-Range":"bytes */"+bytes.length}});
+  headers["Content-Range"]=`bytes ${start}-${end}/${bytes.length}`;
+  headers["Content-Length"]=String(end-start+1);
+  return new Response(bytes.subarray(start,end+1),{status:206,headers});
+}
+
 async function readAction(request) {
   if (!request.headers.get("content-type")?.startsWith("application/json")) throw new Error();
   const reader=request.body?.getReader();
@@ -52,7 +69,7 @@ export async function playerApi(request,db,account) {
     const name=typeof action.name==="string"?action.name.trim().slice(0,40):"";
     if(!name) return json({error:"Informe o nome do personagem."},422);
     let player;
-    try {player=newPlayer(name,action.appearance);}
+    try {player=newPlayer(name,action.appearance,action.timeZone);}
     catch(error){return json({error:error.message},422);}
     await db.prepare(
       "INSERT INTO players (id, state) SELECT ?, ? FROM gg_accounts WHERE id = ? AND COALESCE(legacy_player_id, id) = ? ON CONFLICT (id) DO NOTHING"
@@ -93,8 +110,10 @@ export function handler(assets) {
       if(!["GET","HEAD"].includes(request.method))return new Response(null,{status:405});
       const asset=Object.hasOwn(assets,path)?assets[path]:null;
       if(!asset)return new Response("Página indisponível",{status:404,headers:security});
-      const [type,content]=asset;
-      return new Response(request.method==="HEAD"?null:content,{
+      const [type,content,binary]=asset;
+      if(binary)return mediaResponse(request,type,content);
+      const body=request.method==="HEAD"?null:content;
+      return new Response(body,{
         headers:{...security,"Content-Type":type}
       });
     }

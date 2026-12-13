@@ -66,7 +66,13 @@ function torso(ctx, item, skin) {
   paint(ctx, shadowSkin, [[10, shortSleeves ? 36 : 40, 3, shortSleeves ? 6 : 2], [35, shortSleeves ? 36 : 39, 3, shortSleeves ? 5 : 2]]);
   paint(ctx, baseSkin, [[10, shortSleeves ? 37 : 40, 2, shortSleeves ? 5 : 2], [35, shortSleeves ? 37 : 39, 2, shortSleeves ? 3 : 2]]);
   paint(ctx, lightSkin, [[10, 40, 1, 1]]);
-  if (item.style === "hoodie") {
+  if (item.style === "armor") {
+    paint(ctx, outline, [[7, 29, 9, 7], [33, 28, 9, 7], [14, 34, 21, 10]]);
+    paint(ctx, dark, [[8, 30, 8, 5], [33, 29, 8, 5], [15, 34, 19, 9]]);
+    paint(ctx, mid, [[10, 29, 6, 3], [34, 28, 6, 3], [16, 30, 17, 7], [16, 38, 17, 2], [17, 41, 15, 1]]);
+    paint(ctx, light, [[11, 29, 4, 1], [35, 28, 4, 1], [17, 30, 5, 1], [16, 33, 1, 3], [30, 32, 2, 1], [18, 38, 13, 1]]);
+    paint(ctx, "#e0b775", [[23, 32, 3, 1], [24, 33, 1, 2], [23, 41, 4, 2]]);
+  } else if (item.style === "hoodie") {
     paint(ctx, dark, [[17, 27, 4, 2], [27, 27, 5, 2], [19, 29, 10, 2], [19, 36, 10, 4]]);
     paint(ctx, light, [[19, 29, 1, 5], [28, 29, 1, 4], [20, 38, 8, 1]]);
     paint(ctx, mid, [[21, 37, 6, 1]]);
@@ -116,7 +122,13 @@ function coiffure(ctx, style, colors) {
 
 function headgear(ctx, item) {
   const [dark, mid, light] = item.colors;
-  if (item.style === "headphones") {
+  if (item.style === "helm") {
+    paint(ctx, outline, [[16, 4, 15, 3], [12, 6, 22, 5], [9, 10, 29, 10], [12, 20, 23, 5], [19, 25, 11, 2]]);
+    paint(ctx, dark, [[16, 5, 14, 4], [12, 8, 22, 4], [10, 11, 27, 8], [13, 19, 21, 5], [19, 24, 11, 2]]);
+    paint(ctx, mid, [[14, 8, 17, 5], [12, 11, 22, 4], [14, 19, 19, 3], [20, 23, 9, 2]]);
+    paint(ctx, light, [[17, 6, 9, 2], [14, 9, 8, 1], [12, 12, 20, 1], [14, 19, 5, 1], [16, 21, 8, 1], [23, 12, 2, 9]]);
+    paint(ctx, outline, [[15, 15, 7, 3], [26, 15, 7, 3], [19, 21, 1, 2], [23, 22, 1, 2], [27, 21, 1, 2]]);
+  } else if (item.style === "headphones") {
     paint(ctx, outline, [[15, 3, 17, 2], [12, 5, 4, 3], [31, 5, 4, 3], [9, 8, 5, 11], [33, 8, 5, 11], [7, 15, 8, 8], [32, 15, 8, 8]]);
     paint(ctx, dark, [[15, 4, 17, 2], [12, 6, 4, 2], [31, 6, 3, 2], [10, 8, 3, 11], [34, 8, 3, 11], [8, 15, 6, 7], [33, 15, 6, 7]]);
     paint(ctx, mid, [[15, 4, 16, 1], [12, 6, 3, 1], [10, 8, 2, 8], [35, 9, 2, 8], [8, 16, 4, 5], [35, 16, 4, 5]]);
@@ -134,6 +146,20 @@ function headgear(ctx, item) {
   }
 }
 
+function shield(ctx, colors, x, y) {
+  const [dark, mid, light] = colors;
+  const layers = [
+    [outline, [[3, 0, 15, 2], [1, 2, 19, 9], [2, 11, 17, 5], [4, 16, 13, 3], [7, 19, 7, 2], [10, 21, 1, 1]]],
+    [dark, [[3, 1, 15, 2], [2, 3, 17, 8], [3, 11, 15, 5], [5, 16, 11, 3], [8, 19, 5, 1]]],
+    [mid, [[4, 3, 13, 8], [5, 11, 11, 4], [7, 15, 8, 3], [9, 18, 3, 1]]],
+    [light, [[3, 2, 14, 1], [3, 4, 1, 7], [4, 11, 1, 4], [6, 15, 1, 2], [8, 17, 4, 1]]],
+    ["#d8af72", [[9, 6, 3, 7], [7, 8, 7, 2], [10, 12, 1, 2]]]
+  ];
+  for (const [color, rectangles] of layers) {
+    paint(ctx, color, rectangles.map(([left, top, width, height]) => [left + x, top + y, width, height]));
+  }
+}
+
 export function drawAvatar(canvas, { appearance, equipment }) {
   const ctx = canvasContext(canvas, 48, 58);
   if (!ctx) return;
@@ -148,12 +174,19 @@ export function drawAvatar(canvas, { appearance, equipment }) {
   torso(ctx, top, skin);
   face(ctx, skin);
   coiffure(ctx, appearance.hair, hair);
-  if (head) headgear(ctx, head);
+  if (head?.style === "shield") shield(ctx, head.colors, 1, 29);
+  else if (head) headgear(ctx, head);
 }
 
 function headIcon(ctx, style, colors) {
   const [dark, mid, light] = colors;
-  if (style === "headphones") {
+  if (style === "helm") {
+    paint(ctx, outline, [[7, 3, 10, 3], [4, 5, 16, 4], [2, 8, 20, 9], [4, 17, 16, 3], [8, 20, 9, 2]]);
+    paint(ctx, dark, [[7, 4, 10, 3], [5, 6, 14, 5], [3, 9, 18, 7], [5, 16, 14, 3], [8, 19, 9, 2]]);
+    paint(ctx, mid, [[6, 7, 12, 4], [5, 10, 14, 4], [6, 16, 13, 2], [9, 18, 7, 2]]);
+    paint(ctx, light, [[8, 5, 7, 1], [6, 8, 6, 1], [5, 10, 12, 1], [11, 10, 2, 8], [6, 16, 4, 1]]);
+    paint(ctx, outline, [[6, 12, 4, 2], [14, 12, 4, 2], [9, 17, 1, 2], [14, 17, 1, 2]]);
+  } else if (style === "headphones") {
     paint(ctx, outline, [[7, 3, 10, 2], [4, 5, 4, 4], [16, 5, 4, 4], [3, 8, 3, 9], [18, 8, 3, 9], [2, 13, 7, 8], [15, 13, 7, 8]]);
     paint(ctx, dark, [[7, 4, 10, 2], [5, 6, 3, 3], [16, 6, 3, 3], [4, 8, 2, 8], [18, 8, 2, 8], [3, 14, 5, 6], [16, 14, 5, 6]]);
     paint(ctx, mid, [[7, 4, 10, 1], [5, 6, 2, 1], [4, 9, 1, 5], [3, 14, 3, 5], [18, 14, 3, 5]]);
@@ -179,7 +212,13 @@ function topIcon(ctx, style, colors) {
   paint(ctx, mid, [[7, 6, 9, 3], [4, 9, 2, sleeves - 2], [18, 9, 2, sleeves - 3], [8, 8, 8, 11]]);
   paint(ctx, light, [[6, 8, 3, 2], [8, 11, 2, 5], [8, 20, 8, 1]]);
   paint(ctx, dark, [[10, 5, 5, 2]]);
-  if (style === "hoodie") {
+  if (style === "armor") {
+    paint(ctx, outline, [[2, 7, 6, 5], [16, 7, 6, 5], [6, 15, 12, 7]]);
+    paint(ctx, dark, [[3, 8, 5, 3], [16, 8, 5, 3], [7, 15, 10, 6]]);
+    paint(ctx, mid, [[4, 7, 4, 2], [16, 7, 4, 2], [7, 9, 10, 6], [7, 16, 10, 2], [8, 19, 8, 1]]);
+    paint(ctx, light, [[5, 7, 2, 1], [17, 7, 2, 1], [8, 10, 4, 1], [8, 12, 1, 3], [8, 16, 7, 1]]);
+    paint(ctx, "#e0b775", [[11, 11, 3, 1], [12, 12, 1, 2], [11, 19, 3, 2]]);
+  } else if (style === "hoodie") {
     paint(ctx, dark, [[8, 5, 3, 3], [13, 5, 3, 3], [9, 8, 6, 2], [9, 16, 7, 3]]);
     paint(ctx, light, [[9, 9, 1, 5], [14, 9, 1, 4], [10, 17, 5, 1]]);
   } else if (style === "jacket") {
@@ -203,6 +242,10 @@ function feetIcon(ctx, style, colors) {
 export function drawItem(canvas, item) {
   const ctx = canvasContext(canvas, 24, 24);
   if (!ctx || !item) return;
+  if (item.style === "shield") {
+    shield(ctx, item.colors, 2, 1);
+    return;
+  }
   switch (item.slot) {
     case "head": headIcon(ctx, item.style, item.colors); break;
     case "top": topIcon(ctx, item.style, item.colors); break;
