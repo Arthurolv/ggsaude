@@ -97,6 +97,12 @@ test("a API isola jogadores e resolve atualizações concorrentes",async()=>{
   assert.equal(a.xp,90);
   assert.equal(b.food.length,0);
   assert.deepEqual(b.profile.character.appearance,appearance);
+  const exercises=Array.from({length:12},()=>({name:"練".repeat(75),sets:100,reps:1000}));
+  assert.equal((await call("b",action("routine-save",{day:7,title:"練".repeat(60),exercises}))).status,200);
+  const {player:updatedB}=await (await call("b")).json();
+  assert.equal(updatedB.routines[7].exercises.length,12);
+  assert.equal(updatedB.xp,0);
+  assert.deepEqual((await (await call("a")).json()).player.routines,{});
 });
 
 test("XP desbloqueia cosméticos e permite equipar ou restaurar a peça inicial",()=>{
@@ -144,4 +150,73 @@ test("demonstração fica a uma refeição do próximo item",()=>{
   assert.equal(player.xp-demo.xp,20);
   assert.equal(levelInfo(player.xp).level,14);
   assert.equal(unlockedCosmetics(14).some(item=>item.id==="visor-01"),true);
+});
+
+const mondayPlan={day:1,title:"Treino de força",exercises:[
+  {name:"Remada",sets:3,reps:10},
+  {name:"Prancha",sets:null,reps:null}
+]};
+
+test("cria, edita e remove rotinas semanais em perfis antigos sem conceder XP",()=>{
+  const legacy=newPlayer();
+  delete legacy.routines;
+  legacy.food=demoPlayer(now).food;
+  let player=applyAction(legacy,action("routine-save",mondayPlan),now);
+  assert.deepEqual(player.routines[1],{title:mondayPlan.title,exercises:mondayPlan.exercises});
+  player=applyAction(player,action("routine-save",{...mondayPlan,day:7,title:"  Outra   rotina  "}),now);
+  player=applyAction(player,action("routine-save",{...mondayPlan,title:"Força A"}),now);
+  assert.equal(player.routines[1].title,"Força A");
+  const removal=action("routine-delete",{day:1});
+  player=applyAction(player,removal,now);
+  assert.equal(applyAction(player,removal,now),player);
+  player=applyAction(player,action("routine-delete",{day:1}),now);
+  assert.equal(player.routines[1],undefined);
+  assert.equal(player.routines[7].title,"Outra rotina");
+  assert.equal(legacy.routines,undefined);
+  assert.equal(player.xp,0);
+  assert.deepEqual(player.history,[]);
+});
+
+test("valida o dia e os limites de texto e exercícios da rotina",()=>{
+  const player=newPlayer();
+  const save=fields=>applyAction(player,action("routine-save",{...mondayPlan,...fields}),now);
+  assert.throws(()=>save({day:0}),/dia da semana/);
+  assert.throws(()=>save({day:"2"}),/dia da semana/);
+  assert.throws(()=>save({title:" "}),/título/);
+  assert.throws(()=>save({title:"a".repeat(61)}),/título/);
+  assert.throws(()=>save({exercises:[]}),/1 a 12/);
+  assert.throws(()=>save({exercises:Array(13).fill(mondayPlan.exercises[0])}),/1 a 12/);
+  assert.throws(()=>save({exercises:[{name:"a".repeat(76)}]}),/nome/);
+  assert.throws(()=>save({exercises:[{name:"Remada",sets:3}]}),/inteiras juntas/);
+  assert.throws(()=>save({exercises:[{name:"Remada",sets:2.5,reps:10}]}),/inteiras juntas/);
+  assert.throws(()=>applyAction(player,action("start",{day:1}),now),/Nenhuma rotina salva/);
+});
+
+test("sessão usa a versão da rotina capturada ao iniciar e salva só exercícios realizados",()=>{
+  let player=applyAction(newPlayer(),action("routine-save",mondayPlan),now);
+  player=applyAction(player,action("start",{day:1}),now);
+  const original=structuredClone(player.session.routine);
+  assert.deepEqual(original,mondayPlan);
+  assert.deepEqual(player.session.exercises,[]);
+  assert.throws(()=>applyAction(player,action("finish"),now+300000),/pelo menos um exercício/);
+  player=applyAction(player,action("routine-save",{...mondayPlan,title:"Força B",exercises:[{name:"Leg press"}]}),now);
+  assert.deepEqual(player.session.routine,original);
+  player=applyAction(player,action("routine-delete",{day:1}),now);
+  assert.deepEqual(player.session.routine,original);
+  assert.throws(()=>applyAction(player,action("exercise",{planIndex:2,sets:3,reps:12}),now),/rotina em andamento/);
+
+  const first=action("exercise",{planIndex:0,sets:2,reps:8,load:24});
+  player=applyAction(player,first,now+1000);
+  assert.equal(applyAction(player,first,now+1000),player);
+  assert.throws(()=>applyAction(player,action("exercise",{planIndex:0,sets:3,reps:10}),now+2000),/já foi registrado/);
+  player=applyAction(player,action("exercise",{name:"Corrida",seconds:60}),now+2000);
+  assert.equal(player.xp,0);
+  player=applyAction(player,action("finish"),now+300000);
+  assert.equal(player.workouts[0].routineTitle,"Treino de força");
+  assert.deepEqual(player.workouts[0].exercises,[
+    {name:"Remada",sets:2,reps:8,load:24,seconds:null,planIndex:0},
+    {name:"Corrida",sets:null,reps:null,load:null,seconds:60}
+  ]);
+  assert.equal(player.xp,140);
+  assert.equal(player.session,null);
 });

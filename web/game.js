@@ -54,7 +54,7 @@ export const badges = [
 ];
 export function newPlayer(name = "Jogador", appearance = defaultAppearance) {
   const character={appearance:validateAppearance(appearance),equipment:{...defaultEquipment}};
-  return {profile:{name,avatar:"retrato",title:titles[0],target:null,frame:"Padrão",character},food:[],workouts:[],rest:[],history:[],unlocked:{},titles:[titles[0]],avatars:avatars.slice(0,3),session:null,requests:[],xp:0};
+  return {profile:{name,avatar:"retrato",title:titles[0],target:null,frame:"Padrão",character},food:[],workouts:[],routines:{},rest:[],history:[],unlocked:{},titles:[titles[0]],avatars:avatars.slice(0,3),session:null,requests:[],xp:0};
 }
 export function duration(session, now) {
   const delta = Math.max(0,Math.floor((now-session.changed)/1000));
@@ -66,6 +66,27 @@ function number(value,min,max,optional = false) {
   if (value === null || value === undefined || value === "") return optional ? null : fail("Preencha os campos numéricos obrigatórios.");
   if (!["number","string"].includes(typeof value) || !Number.isFinite(Number(value)) || Number(value)<min || Number(value)>max) fail("Confira os valores informados.");
   return Number(value);
+}
+function routineDay(value) {
+  if(!Number.isInteger(value) || value<1 || value>7) fail("Escolha um dia da semana válido.");
+  return value;
+}
+function routinePlan(action) {
+  const title=clean(action.title,61);
+  if(!title || title.length>60) fail("Informe um título de até 60 caracteres.");
+  if(!Array.isArray(action.exercises) || action.exercises.length<1 || action.exercises.length>12) {
+    fail("Inclua de 1 a 12 exercícios na rotina.");
+  }
+  const exercises=Array.from(action.exercises,entry=>{
+    const name=clean(entry?.name,76);
+    if(!name || name.length>75) fail("Informe o nome de cada exercício em até 75 caracteres.");
+    const sets=number(entry.sets,1,100,true), reps=number(entry.reps,1,1000,true);
+    if((sets===null)!==(reps===null) || (sets!==null && (!Number.isInteger(sets)||!Number.isInteger(reps)))) {
+      fail("Informe séries e repetições inteiras juntas ou deixe ambas vazias.");
+    }
+    return {name,sets,reps};
+  });
+  return {title,exercises};
 }
 function award(state,key,xp,label,now) {
   if (state.history.some(item=>item.key===key)) return false;
@@ -97,9 +118,29 @@ export function applyAction(previous, action, now = Date.now()) {
       if(state.workouts.some(entry=>entry.day===day) || state.session) fail("Registre a recuperação em um dia sem treino.");
       state.rest.unshift({day,at:now});
       break;
+    case "routine-save": {
+      const weekday=routineDay(action.day);
+      const plan=routinePlan(action);
+      state.routines??={};
+      state.routines[weekday]=plan;
+      state.requests.push(action.id);
+      return state;
+    }
+    case "routine-delete": {
+      const weekday=routineDay(action.day);
+      if(state.routines) delete state.routines[weekday];
+      state.requests.push(action.id);
+      return state;
+    }
     case "start":
       if (state.session) fail("Já existe uma sessão em andamento.");
       state.session={active:0,rest:0,changed:now,running:true,exercises:[]};
+      if(action.day!==undefined) {
+        const weekday=routineDay(action.day);
+        const plan=state.routines?.[weekday];
+        if(!plan) fail("Nenhuma rotina salva para esse dia.");
+        state.session.routine={day:weekday,...structuredClone(plan)};
+      }
       break;
     case "pause":
     case "resume": {
@@ -109,12 +150,20 @@ export function applyAction(previous, action, now = Date.now()) {
     }
     case "exercise": {
       if(!state.session || state.session.exercises.length>=60) fail("Inicie uma sessão com espaço para novos exercícios.");
-      const name=clean(action.name,75);
+      const {planIndex}=action;
+      let planned;
+      if(planIndex!==undefined) {
+        const exercises=state.session.routine?.exercises;
+        if(!Number.isInteger(planIndex) || planIndex<0 || !exercises?.[planIndex]) fail("Escolha um exercício da rotina em andamento.");
+        if(state.session.exercises.some(exercise=>exercise.planIndex===planIndex)) fail("Este exercício da rotina já foi registrado.");
+        planned=exercises[planIndex];
+      }
+      const name=planned?.name??clean(action.name,75);
       if(!name) fail("Informe o exercício.");
       const sets=number(action.sets,1,100,true), reps=number(action.reps,1,1000,true);
       const seconds=number(action.seconds,1,21600,true), load=number(action.load,0,2000,true);
       if ((sets===null)!==(reps===null) || (sets===null && seconds===null) || (sets!==null && (!Number.isInteger(sets)||!Number.isInteger(reps)))) fail("Informe séries e repetições inteiras ou a duração do exercício.");
-      state.session.exercises.push({name,sets,reps,seconds,load});
+      state.session.exercises.push({name,sets,reps,seconds,load,...(planned?{planIndex}:{})});
       break;
     }
     case "discard":
@@ -129,7 +178,8 @@ export function applyAction(previous, action, now = Date.now()) {
       const met=({strength:[3.5,6],circuit:[3.5,6]})[action.intensity];
       const factor=weight===null?null:weight*time.active/3600;
       const energy=Array.isArray(met)&&factor&&time.active>=60?met.map(value=>Math.round((value-1)*factor)):null;
-      state.workouts.unshift({day,at:now,...time,exercises:state.session.exercises,energy});
+      const {routine,exercises}=state.session;
+      state.workouts.unshift({day,at:now,...time,exercises,energy,...(routine?{routineTitle:routine.title}:{})});
       state.session=null;
       if(time.active>=300 && !state.rest.some(entry=>entry.day===day)) award(state,"train@"+day,60,"Sessão concluída",now);
       break;
